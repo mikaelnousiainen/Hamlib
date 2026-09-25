@@ -49,6 +49,9 @@ testicomant_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
 testicomant_LDADD = $(NET_LIBS) $(PTHREAD_LIBS) \
 	$(top_builddir)/rigs/icom/libhamlib-icom.la $(LDADD)
 
+check_PROGRAMS += testicomasyncopen
+TESTS += testicomasyncopen
+
 check_PROGRAMS += testicomfallback
 TESTS += testicomfallback
 testicomfallback_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/rigs/icom
