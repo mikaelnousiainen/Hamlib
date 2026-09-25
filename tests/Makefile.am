@@ -163,6 +163,7 @@ EXTRA_DIST = \
 	testctlbounds.sh \
 	testctld.pl \
 	testctlptt.sh \
+	testdaemonclose.sh \
 	testdebuglevels.sh \
 	testroutingaccess.sh \
 	testrotctld.pl \
@@ -176,6 +177,7 @@ check_SCRIPTS = \
 	testcaps.sh \
 	testctlbounds.sh \
 	testctlptt.sh \
+	testdaemonclose.sh \
 	testdebuglevels.sh \
 	testroutingaccess.sh \
 	$(GENERATED_TEST_WRAPPERS)
