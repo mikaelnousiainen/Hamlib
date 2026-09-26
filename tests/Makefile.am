@@ -165,8 +165,9 @@ EXTRA_DIST = \
 	testctlptt.sh \
 	testdaemonclose.sh \
 	testdebuglevels.sh \
-	testroutingaccess.sh \
+	testicompowerstat.sh \
 	testrotctld.pl \
+	testroutingaccess.sh \
 	make/README.md
 
 # Support 'make check' target for simple tests
@@ -179,6 +180,7 @@ check_SCRIPTS = \
 	testctlptt.sh \
 	testdaemonclose.sh \
 	testdebuglevels.sh \
+	testicompowerstat.sh \
 	testroutingaccess.sh \
 	$(GENERATED_TEST_WRAPPERS)
 
