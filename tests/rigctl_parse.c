@@ -1088,13 +1088,22 @@ int rigctl_refresh_powerstat(RIG *rig)
 
 static int rigctl_dispatch_ready(RIG *rig, const struct test_table *cmd_entry,
                                  unsigned char cmd, int preauth_command,
-                                 int ext_resp, int *open_retcode)
+                                 int ext_resp, int vfo_opt, int *open_retcode)
 {
     struct rig_state *rs = STATE(rig);
 
     *open_retcode = RIG_OK;
 
-    if (!preauth_command && rs->comm_state == 0)
+    // A rig that is not open is opened again before a command that needs it; those answered from
+    // Hamlib's own state run without it, so that a client can connect and set itself up while the
+    // rig does not answer
+    if (!preauth_command && rs->comm_state == 0
+            && cmd_entry->cmd != '1' // dump_caps
+            && cmd_entry->cmd != '3' // dump_conf
+            && cmd_entry->cmd != 0x8f // dump_state
+            && cmd_entry->cmd != 0xf0 // chk_vfo
+            && cmd_entry->cmd != 0xa5 // client_version
+            && cmd_entry->cmd != 0xf2) // set_vfo_opt
     {
         rig_debug(RIG_DEBUG_WARN, "%s: %p rig not open...trying to reopen\n",
                   __func__, &rs->comm_state);
@@ -1103,6 +1112,14 @@ static int rigctl_dispatch_ready(RIG *rig, const struct test_table *cmd_entry,
         if (is_rigctld && *open_retcode == RIG_OK)
         {
             rigctl_refresh_powerstat(rig);
+        }
+
+        // A backend that keeps the VFO mode itself, as a NET rigctl rig's rigctld does, is given the
+        // client's, which set_vfo_opt kept while the rig was not open
+        if (*open_retcode == RIG_OK && rig->caps->set_vfo_opt != NULL
+                && rs->vfo_opt != vfo_opt)
+        {
+            rig_set_vfo_opt(rig, vfo_opt);
         }
     }
 
@@ -2641,7 +2658,7 @@ readline_repeat:
     {
         retcode = rigctl_dispatch_ready(my_rig, cmd_entry, cmd,
                                         preauth_command, *ext_resp_ptr,
-                                        &open_retcode);
+                                        *vfo_opt, &open_retcode);
 
         if (retcode == RIG_OK
                 && rigctl_command_has_trailing_input(cmd, p1))
@@ -2666,7 +2683,7 @@ readline_repeat:
 
             retcode = rigctl_dispatch_ready(my_rig, cmd_entry, cmd,
                                             preauth_command, *ext_resp_ptr,
-                                            &open_retcode);
+                                            *vfo_opt, &open_retcode);
 
             if (retcode == RIG_OK)
             {
@@ -2717,16 +2734,6 @@ readline_repeat:
         }
     }
 
-
-    /* A completed stream close must report its backend error to the client. */
-    if (retcode == -RIG_EIO && open_retcode == RIG_OK && cmd != 0xb2)
-    {
-        rig_debug(RIG_DEBUG_ERR, "%s: RIG_EIO?\n", __func__);
-
-        if (lock_held) { sync_cb(0); }
-
-        return (retcode);
-    }
 
     if (retcode != RIG_OK)
     {
@@ -6229,6 +6236,14 @@ declare_proto_rig(set_vfo_opt)
 
     CHKSCN1ARG(sscanf(arg1, "%d", &opt));
     *vfo_opt = STATE(rig)->vfo_opt = opt;
+
+    // A rig that is not open keeps the option, for this client's commands, and for a backend that
+    // keeps it itself as the rig opens
+    if (!STATE(rig)->comm_state)
+    {
+        RETURNFUNC2(RIG_OK);
+    }
+
     RETURNFUNC2(rig_set_vfo_opt(rig, opt));
 }
 

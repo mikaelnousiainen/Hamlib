@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <signal.h>
 #include <sys/types.h>
 
 #include "hamlib/rig.h"
@@ -744,10 +745,26 @@ void rigStatus()
            freqB);
 }
 
+// SIGUSR2 pulls or plugs the CI-V cable: while pulled the rig answers nothing at all
+static volatile sig_atomic_t silent = 0;
+
+static void pullCable(int signum)
+{
+    (void)signum;
+    silent = !silent;
+}
+
 int main(int argc, char **argv)
 {
     unsigned char buf[BUFSIZE];
     int fd = openPort(argv[1]);
+
+    // SA_RESTART, so the cable does not interrupt a read of the port, which would look like a lost port
+    struct sigaction cable;
+    memset(&cable, 0, sizeof(cable));
+    cable.sa_handler = pullCable;
+    cable.sa_flags = SA_RESTART;
+    sigaction(SIGUSR2, &cable, NULL);
 
     printf("%s: %s\n", argv[0], rig_version());
 #ifdef X25
@@ -778,7 +795,11 @@ int main(int argc, char **argv)
             fd = openPort(argv[1]);
         }
 
-        if (powerstat || (len > 5 && buf[4] == 0x18))
+        if (silent)
+        {
+            printf("Cable pulled: not answering\n");
+        }
+        else if (powerstat || (len > 5 && buf[4] == 0x18))
         {
             frameParse(fd, buf, len);
         }
