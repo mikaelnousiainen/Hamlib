@@ -68,6 +68,9 @@ testicomgetvfo_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
 testicomgetvfo_LDADD = $(NET_LIBS) $(PTHREAD_LIBS) $(READLINE_LIBS) \
 	$(top_builddir)/rigs/icom/libhamlib-icom.la $(LDADD)
 
+check_PROGRAMS += testicomreplymatch
+TESTS += testicomreplymatch
+
 check_PROGRAMS += testicomscan
 TESTS += testicomscan
 testicomscan_SOURCES = testicomscan.c testicomsock.c testicomsock.h
