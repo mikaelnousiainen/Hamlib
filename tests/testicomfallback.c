@@ -203,6 +203,12 @@ static const unsigned char response_frequency[] =
     0xfe, 0xfe, 0xe0, 0x88, 0x03, 0x00, 0x40, 0x07, 0x14, 0x00,
     0xfd
 };
+/* An earlier command's late NAK, then the filter width */
+static const unsigned char response_nak_then_filter[] =
+{
+    0xfe, 0xfe, 0xe0, 0x88, 0xfa, 0xfd,
+    0xfe, 0xfe, 0xe0, 0x88, 0x1a, 0x03, 0x14, 0xfd
+};
 /* An earlier command's late ACK, then the frequency */
 static const unsigned char response_ack_then_frequency[] =
 {
@@ -263,6 +269,31 @@ static const struct exchange old_mode_exchanges[] =
 
 static const struct exchange new_mode_exchanges[] =
 {
+    {
+        request_x26_ic7100, sizeof(request_x26_ic7100),
+        response_x26, sizeof(response_x26)
+    },
+    {
+        request_filter, sizeof(request_filter),
+        response_filter, sizeof(response_filter)
+    }
+};
+
+/* The mode read twice, a late NAK arriving before the first filter width */
+static const struct exchange late_nak_filter_exchanges[] =
+{
+    {
+        request_x26_ic7100, sizeof(request_x26_ic7100),
+        response_x26, sizeof(response_x26)
+    },
+    {
+        request_filter, sizeof(request_filter),
+        response_nak_then_filter, sizeof(response_nak_then_filter)
+    },
+    {
+        request_filter, sizeof(request_filter),
+        response_filter, sizeof(response_filter)
+    },
     {
         request_x26_ic7100, sizeof(request_x26_ic7100),
         response_x26, sizeof(response_x26)
@@ -435,10 +466,12 @@ static void release_rig(RIG *rig, int fd)
     rig_cleanup(rig);
 }
 
+/* Reads the mode mode_reads times; a width other than 0 must be read too */
 static int run_mode_case(const char *name, rig_model_t model,
                          const struct exchange *exchanges,
-                         size_t exchange_count, int expected_retval,
-                         rmode_t expected_mode)
+                         size_t exchange_count, int mode_reads,
+                         int expected_retval, rmode_t expected_mode,
+                         pbwidth_t expected_width)
 {
     int sockets[2];
     pthread_t thread;
@@ -453,7 +486,9 @@ static int run_mode_case(const char *name, rig_model_t model,
     RIG *rig;
     rmode_t mode = RIG_MODE_NONE;
     pbwidth_t width = 0;
-    int retval;
+    int retval = RIG_OK;
+    int failures = 0;
+    int i;
 
     if (open_test_connection(sockets) != 0)
     {
@@ -480,21 +515,35 @@ static int run_mode_case(const char *name, rig_model_t model,
         return 1;
     }
 
-    retval = rig_get_mode(rig, RIG_VFO_CURR, &mode, &width);
+    /* Each read goes to the rig */
+    rig_set_cache_timeout_ms(rig, HAMLIB_CACHE_ALL, 0);
+
+    for (i = 0; i < mode_reads; i++)
+    {
+        retval = rig_get_mode(rig, RIG_VFO_CURR, &mode, &width);
+
+        if (retval != expected_retval
+                || (retval == RIG_OK && (mode != expected_mode
+                                         || (expected_width != 0 && width != expected_width))))
+        {
+            fprintf(stderr, "%s: read %d expected %d/%s/%ld, got %d/%s/%ld\n", name,
+                    i + 1, expected_retval, rig_strrmode(expected_mode),
+                    (long) expected_width, retval, rig_strrmode(mode), (long) width);
+            failures++;
+        }
+    }
+
     release_rig(rig, sockets[0]);
     pthread_join(thread, NULL);
     close_test_socket(sockets[1]);
 
-    if (test.status != 0 || retval != expected_retval
-            || (retval == RIG_OK && mode != expected_mode))
+    if (test.status != 0)
     {
-        fprintf(stderr, "%s: expected %d/%s, got %d/%s\n", name,
-                expected_retval, rig_strrmode(expected_mode), retval,
-                rig_strrmode(mode));
-        return 1;
+        fprintf(stderr, "%s: the rig was not sent the commands expected\n", name);
+        failures++;
     }
 
-    return 0;
+    return failures;
 }
 
 static int run_frequency_case(const char *name,
@@ -726,20 +775,24 @@ int main(void)
     rig_register(&g90_caps);
 
     if (run_mode_case("optional 0x26 NAK", RIG_MODEL_IC7100,
-                      old_mode_exchanges, ARRAY_SIZE(old_mode_exchanges),
-                      RIG_OK, RIG_MODE_PKTUSB) != 0
+                      old_mode_exchanges, ARRAY_SIZE(old_mode_exchanges), 1,
+                      RIG_OK, RIG_MODE_PKTUSB, 0) != 0
             || run_mode_case("supported 0x26", RIG_MODEL_IC7100,
                              new_mode_exchanges,
-                             ARRAY_SIZE(new_mode_exchanges), RIG_OK,
-                             RIG_MODE_USB) != 0
+                             ARRAY_SIZE(new_mode_exchanges), 1, RIG_OK,
+                             RIG_MODE_USB, 0) != 0
+            || run_mode_case("late NAK before the first 0x1a 0x03 reply",
+                             RIG_MODEL_IC7100, late_nak_filter_exchanges,
+                             ARRAY_SIZE(late_nak_filter_exchanges), 2, RIG_OK,
+                             RIG_MODE_USB, 1000) != 0
             || run_mode_case("malformed 0x26 reply", RIG_MODEL_IC7100,
                              malformed_mode_exchanges,
-                             ARRAY_SIZE(malformed_mode_exchanges),
-                             -RIG_EPROTO, RIG_MODE_NONE) != 0
+                             ARRAY_SIZE(malformed_mode_exchanges), 1,
+                             -RIG_EPROTO, RIG_MODE_NONE, 0) != 0
             || run_mode_case("required 0x26 NAK", RIG_MODEL_IC7300,
                              required_mode_exchanges,
-                             ARRAY_SIZE(required_mode_exchanges),
-                             -RIG_ERJCTED, RIG_MODE_NONE) != 0)
+                             ARRAY_SIZE(required_mode_exchanges), 1,
+                             -RIG_ERJCTED, RIG_MODE_NONE, 0) != 0)
     {
         status = 1;
     }
