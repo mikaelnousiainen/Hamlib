@@ -2084,6 +2084,34 @@ int icom_set_xit_new(RIG *rig, vfo_t vfo, shortfreq_t ts)
     RETURNFUNC2(icom_set_it_new(rig, vfo, ts, 1));
 }
 
+/*
+ * Sends the filter width command (1A 03). Where a rejection would mark the
+ * rig as having no such command (rejection_disables), which it does while
+ * that is not known, a rejected command is sent once more: a NAK names no
+ * command, so the one taken may be an earlier command's that came late, and a
+ * single one must not stop the filter width being read or set for as long as
+ * the rig stays open.
+ */
+static int icom_filter_width_transaction(RIG *rig, unsigned char fw_sub_cmd,
+        const unsigned char *payload, int payload_len,
+        unsigned char *data, int *data_len, int rejection_disables)
+{
+    const struct icom_priv_data *priv = STATE(rig)->priv;
+    int retval = icom_transaction(rig, C_CTL_MEM, fw_sub_cmd, payload,
+                                  payload_len, data, data_len);
+
+    if (retval == -RIG_ERJCTED && rejection_disables
+            && priv->no_1a_03_cmd == ENUM_1A_03_UNK)
+    {
+        rig_debug(RIG_DEBUG_VERBOSE, "%s: 1A 03 rejected, asking once more\n",
+                  __func__);
+        retval = icom_transaction(rig, C_CTL_MEM, fw_sub_cmd, payload,
+                                  payload_len, data, data_len);
+    }
+
+    return retval;
+}
+
 /* icom_get_dsp_flt
     returns the dsp filter width in hz or 0 if the command is not implemented or error.
     This allows the default parameters to be assigned from the get_mode routine if the command is not implemented.
@@ -2145,8 +2173,9 @@ pbwidth_t icom_get_dsp_flt(RIG *rig, rmode_t mode)
         return (0);
     }
 
-    retval = icom_transaction(rig, C_CTL_MEM, fw_sub_cmd, 0, 0,
-                              resbuf, &res_len);
+    retval = icom_filter_width_transaction(rig, fw_sub_cmd, NULL, 0,
+                                           resbuf, &res_len,
+                                           !RIG_IS_IC7300 && !RIG_IS_IC7300MK2);
 
     if (-RIG_ERJCTED == retval && !RIG_IS_IC7300 && !RIG_IS_IC7300MK2)
     {
@@ -2277,8 +2306,8 @@ int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
     rig_debug(RIG_DEBUG_VERBOSE, "%s: flt_ext=%d, flt_idx=%d\n", __func__, flt_ext,
               flt_idx);
 
-    retval = icom_transaction(rig, C_CTL_MEM, fw_sub_cmd, &flt_ext, 1,
-                              ackbuf, &ack_len);
+    retval = icom_filter_width_transaction(rig, fw_sub_cmd, &flt_ext, 1,
+                                           ackbuf, &ack_len, 1);
 
     if (-RIG_ERJCTED == retval)
     {
