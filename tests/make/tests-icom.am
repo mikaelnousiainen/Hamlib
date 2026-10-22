@@ -52,6 +52,9 @@ testicomant_LDADD = $(NET_LIBS) $(PTHREAD_LIBS) \
 check_PROGRAMS += testicomasyncopen
 TESTS += testicomasyncopen
 
+check_PROGRAMS += testicomasyncstart
+TESTS += testicomasyncstart
+
 check_PROGRAMS += testicomfallback
 TESTS += testicomfallback
 testicomfallback_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/rigs/icom
