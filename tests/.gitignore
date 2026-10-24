@@ -44,6 +44,7 @@ testfreq.sh
 testft991idmeter
 testftx1parsers
 testgeministatus
+testgpioopen
 testgrid
 testgrid.sh
 testgs100
