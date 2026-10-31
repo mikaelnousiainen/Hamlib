@@ -4,6 +4,9 @@ TESTS += testdummymeters
 check_PROGRAMS += testdummyparm
 TESTS += testdummyparm
 
+check_PROGRAMS += testdummytovfo
+TESTS += testdummytovfo
+
 check_PROGRAMS += testdummyvfoop
 TESTS += testdummyvfoop
 
