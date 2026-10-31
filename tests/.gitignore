@@ -63,6 +63,7 @@ testloc
 testloc.sh
 testmW2power
 testmorselock
+testmorsestop
 testnetrigctl
 testnetrigctl.sh
 testnetrigctllocale.sh
