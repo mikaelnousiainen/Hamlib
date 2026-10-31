@@ -39,6 +39,7 @@ testctlparser
 testdebug
 testdummymeters
 testdummyparm
+testdummyvfoop
 testelecraft
 testfreq
 testfreq.sh
