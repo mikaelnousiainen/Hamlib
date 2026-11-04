@@ -167,6 +167,7 @@ EXTRA_DIST = \
 	testdebuglevels.sh \
 	testicompowerstat.sh \
 	testicomvfoprobe.sh \
+	testnetampctl.sh \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldtimeout.sh \
@@ -186,6 +187,7 @@ check_SCRIPTS = \
 	testdebuglevels.sh \
 	testicompowerstat.sh \
 	testicomvfoprobe.sh \
+	testnetampctl.sh \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldtimeout.sh \
