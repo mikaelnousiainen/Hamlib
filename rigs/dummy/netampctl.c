@@ -88,32 +88,26 @@ static int netampctl_open(AMP *amp)
         return -RIG_EPROTO;
     }
 
-    ret = read_string(ampp, (unsigned char *) buf, BUF_MAX, "\n",
-                      sizeof("\n"), 0, 1);
-
-
-    if (ret <= 0)
+    // Protocol 0, ampctld's, answers with its version alone
+    if (pamp_ver == 0)
     {
-        return (ret < 0) ? ret : -RIG_EPROTO;
+        return RIG_OK;
     }
 
+    // A later protocol ends its answer with "done", as rigctld's and rotctld's do
     do
     {
         ret = read_string(ampp, (unsigned char *) buf, BUF_MAX, "\n",
                           sizeof("\n"), 0, 1);
 
-        if (ret > 0)
+        if (ret <= 0)
         {
-            rig_debug(RIG_DEBUG_VERBOSE, "%s called, string=%s\n", __func__, buf);
+            return (ret < 0) ? ret : -RIG_EPROTO;
         }
-    }
-    while (ret > 0);
 
-    if (ret < 0)
-    {
-        return -RIG_EPROTO;
+        rig_debug(RIG_DEBUG_VERBOSE, "%s: string=%s\n", __func__, buf);
     }
-
+    while (strncmp(buf, "done", 4) != 0);
 
     return RIG_OK;
 }
