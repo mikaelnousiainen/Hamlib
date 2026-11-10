@@ -171,6 +171,7 @@ EXTRA_DIST = \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldtimeout.sh \
+	testrotampctldreopen.sh \
 	testrotctld.pl \
 	testroutingaccess.sh \
 	make/README.md
@@ -191,6 +192,7 @@ check_SCRIPTS = \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldtimeout.sh \
+	testrotampctldreopen.sh \
 	testroutingaccess.sh \
 	$(GENERATED_TEST_WRAPPERS)
 
