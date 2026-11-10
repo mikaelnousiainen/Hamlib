@@ -485,6 +485,7 @@ unsigned char resp_sep = '\n';      /* Default response separator */
 int ampctl_parse(AMP *my_amp, FILE *fin, FILE *fout, char *argv[], int argc)
 {
     int retcode;            /* generic return code from functions */
+    int open_retcode = RIG_OK;
     unsigned char cmd;
     struct test_table *cmd_entry;
 
@@ -1392,25 +1393,43 @@ int ampctl_parse(AMP *my_amp, FILE *fin, FILE *fout, char *argv[], int argc)
         fprintf(fout, "%s:%s%s%s%s%c", cmd_entry->name, a1, a2, a3, a4, resp_sep);
     }
 
-    retcode = (*cmd_entry->amp_routine)(my_amp,
-                                        fout,
-                                        interactive,
-                                        cmd_entry,
-                                        p1,
-                                        p2 ? p2 : "",
-                                        p3 ? p3 : "",
-                                        p4 ? p4 : "",
+    // An amplifier that is not open is opened again before a command that needs it, and the open's error
+    // answered when it fails; those answered from Hamlib's own state run without it, so that a client
+    // can connect and set itself up while the amplifier does not answer
+    if (AMPSTATE(my_amp)->comm_state == 0
+            && cmd_entry->cmd != '1' // dump_caps
+            && cmd_entry->cmd != 0x8f) // dump_state
+    {
+        rig_debug(RIG_DEBUG_WARN, "%s: amplifier not open...trying to reopen\n", __func__);
+        open_retcode = amp_open(my_amp);
+    }
+
+    retcode = open_retcode;
+
+    if (open_retcode == RIG_OK)
+    {
+        retcode = (*cmd_entry->amp_routine)(my_amp,
+                                            fout,
+                                            interactive,
+                                            cmd_entry,
+                                            p1,
+                                            p2 ? p2 : "",
+                                            p3 ? p3 : "",
+                                            p4 ? p4 : "",
 #ifdef __USEP5P6__
-                                        p5 ? p5 : "",
-                                        p6 ? p6 : "");
+                                            p5 ? p5 : "",
+                                            p6 ? p6 : "");
 #else
-                                        "",
-                                        "");
+                                            "",
+                                            "");
 #endif
+    }
 
     pthread_mutex_unlock(&amp_mutex);
 
-    if (retcode == -RIG_EIO) { return retcode; }
+    // The i/o error of a command ends the client's session; an open that fails is answered, its i/o
+    // error too, so that the client stays connected while the amplifier does not answer
+    if (retcode == -RIG_EIO && open_retcode == RIG_OK) { return retcode; }
 
     if (retcode != RIG_OK)
     {

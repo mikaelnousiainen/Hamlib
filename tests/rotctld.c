@@ -383,7 +383,8 @@ int main(int argc, char *argv[])
     if (retcode != RIG_OK)
     {
         rig_print_error( "rot_open: error = %s \n", rigerror(retcode));
-        exit(2);
+        // continue even if opening the rotator fails, because it may be powered off: rotctl_parse()
+        // opens it again before a command that needs it
     }
 
     ROTSTATE(my_rot)->az_offset = az_offset;

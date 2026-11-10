@@ -371,7 +371,8 @@ int main(int argc, char *argv[])
     if (retcode != RIG_OK)
     {
         rig_print_error( "amp_open: error = %s \n", rigerror(retcode));
-        exit(2);
+        // continue even if opening the amplifier fails, because it may be powered off: ampctl_parse()
+        // opens it again before a command that needs it
     }
 
     if (verbose > 0)
