@@ -339,6 +339,49 @@ AMP *HAMLIB_API amp_init(amp_model_t amp_model)
 }
 
 
+/*
+ * Closes the amplifier's port and marks the amplifier closed: amp_close() does so after the
+ * backend's own close, and amp_open() when it fails once the port is open, so that the amplifier
+ * can be opened again
+ */
+static void amp_close_port(AMP *amp)
+{
+    hamlib_port_t *ap = AMPPORT(amp);
+
+    if (ap->fd != -1)
+    {
+        switch (ap->type.rig)
+        {
+        case RIG_PORT_SERIAL:
+            ser_close(ap);
+            break;
+
+        case RIG_PORT_PARALLEL:
+            par_close(ap);
+            break;
+
+        case RIG_PORT_USB:
+            usb_port_close(ap);
+            break;
+
+        case RIG_PORT_NETWORK:
+        case RIG_PORT_UDP_NETWORK:
+            network_close(ap);
+            break;
+
+        default:
+            close(ap->fd);
+        }
+
+        ap->fd = -1;
+    }
+
+    remove_opened_amp(amp);
+
+    AMPSTATE(amp)->comm_state = 0;
+}
+
+
 /**
  * \brief Open the communication channel to the amplifier.
  *
@@ -466,6 +509,7 @@ int HAMLIB_API amp_open(AMP *amp)
 
         if (status != RIG_OK)
         {
+            amp_close_port(amp);
             return status;
         }
     }
@@ -513,7 +557,6 @@ int HAMLIB_API amp_close(AMP *amp)
 {
     const struct amp_caps *caps;
     struct amp_state *rs;
-    hamlib_port_t *ap = AMPPORT(amp);
 
     amp_debug(RIG_DEBUG_VERBOSE, "%s called\n", __func__);
 
@@ -548,38 +591,7 @@ int HAMLIB_API amp_close(AMP *amp)
         caps->amp_close(amp);
     }
 
-
-    if (ap->fd != -1)
-    {
-        switch (ap->type.rig)
-        {
-        case RIG_PORT_SERIAL:
-            ser_close(ap);
-            break;
-
-        case RIG_PORT_PARALLEL:
-            par_close(ap);
-            break;
-
-        case RIG_PORT_USB:
-            usb_port_close(ap);
-            break;
-
-        case RIG_PORT_NETWORK:
-        case RIG_PORT_UDP_NETWORK:
-            network_close(ap);
-            break;
-
-        default:
-            close(ap->fd);
-        }
-
-        ap->fd = -1;
-    }
-
-    remove_opened_amp(amp);
-
-    rs->comm_state = 0;
+    amp_close_port(amp);
 
     return RIG_OK;
 }

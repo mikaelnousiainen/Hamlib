@@ -386,6 +386,52 @@ ROT *HAMLIB_API rot_init(rot_model_t rot_model)
 }
 
 
+/*
+ * Closes the rotator's port and marks the rotator closed: rot_close() does so after the backend's
+ * own close, and rot_open() when it fails once the port is open, so that the rotator can be opened
+ * again
+ */
+static void rot_close_port(ROT *rot)
+{
+    hamlib_port_t *rotp = ROTPORT(rot);
+
+    if (rotp->fd != -1)
+    {
+        switch (rotp->type.rig)
+        {
+        case RIG_PORT_SERIAL:
+            ser_close(rotp);
+            break;
+
+        case RIG_PORT_PARALLEL:
+            par_close(rotp);
+            break;
+
+#if defined(HAVE_LIB_USB_H) || defined(HAMB_LIBUSB_1_0_LIBUSB_H)
+
+        case RIG_PORT_USB:
+            usb_port_close(rotp);
+            break;
+#endif
+
+        case RIG_PORT_NETWORK:
+        case RIG_PORT_UDP_NETWORK:
+            network_close(rotp);
+            break;
+
+        default:
+            close(rotp->fd);
+        }
+
+        rotp->fd = -1;
+    }
+
+    remove_opened_rot(rot);
+
+    ROTSTATE(rot)->comm_state = 0;
+}
+
+
 /**
  * \brief Open the communication channel to the rotator.
  *
@@ -599,6 +645,7 @@ int HAMLIB_API rot_open(ROT *rot)
 
         if (status != RIG_OK)
         {
+            rot_close_port(rot);
             return status;
         }
     }
@@ -613,6 +660,7 @@ int HAMLIB_API rot_open(ROT *rot)
 
         if (status != RIG_OK)
         {
+            rot_close_port(rot);
             return status;
         }
     }
@@ -640,7 +688,6 @@ int HAMLIB_API rot_close(ROT *rot)
 {
     const struct rot_caps *caps;
     struct rot_state *rs;
-    hamlib_port_t *rotp = ROTPORT(rot);
 
     rot_debug(RIG_DEBUG_VERBOSE, "%s called\n", __func__);
 
@@ -666,41 +713,7 @@ int HAMLIB_API rot_close(ROT *rot)
         caps->rot_close(rot);
     }
 
-
-    if (rotp->fd != -1)
-    {
-        switch (rotp->type.rig)
-        {
-        case RIG_PORT_SERIAL:
-            ser_close(rotp);
-            break;
-
-        case RIG_PORT_PARALLEL:
-            par_close(rotp);
-            break;
-
-#if defined(HAVE_LIB_USB_H) || defined(HAMB_LIBUSB_1_0_LIBUSB_H)
-
-        case RIG_PORT_USB:
-            usb_port_close(rotp);
-            break;
-#endif
-
-        case RIG_PORT_NETWORK:
-        case RIG_PORT_UDP_NETWORK:
-            network_close(rotp);
-            break;
-
-        default:
-            close(rotp->fd);
-        }
-
-        rotp->fd = -1;
-    }
-
-    remove_opened_rot(rot);
-
-    rs->comm_state = 0;
+    rot_close_port(rot);
 
     return RIG_OK;
 }
