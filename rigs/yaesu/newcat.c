@@ -7309,61 +7309,22 @@ int newcat_send_morse(RIG *rig, vfo_t vfo, const char *msg)
 
     ENTERFUNC;
 
-    char chan = '1';
+    // a message of one digit, 1 to 5, plays that CW text memory; any other is
+    // written into memory 1, which is played
+    int play_memory = strlen(msg) == 1 && msg[0] >= '1' && msg[0] <= '5';
+    char chan = play_memory ? msg[0] : '1';
 
-    if (newcat_is_rig(rig, RIG_MODEL_FT450) && strlen(msg) == 1 && msg[0] > '4')
+    if (play_memory && newcat_is_rig(rig, RIG_MODEL_FT450) && msg[0] > '4')
     {
         // 450 manual says 1/2/3 playback needs P1=6/7/8
         rig_debug(RIG_DEBUG_ERR, "%s: only messages 1-3 accepted\n", __func__);
         RETURNFUNC(-RIG_EINVAL);
     }
-    else
+
+    if (!play_memory)
     {
-        // 5-chan playback 6-A: FT-1200, FT-2000, FT-3000, FTDX-5000, FT-891, FT-9000, FT-950, FT-991, FTDX-101MP/D, FTDX10
-        // 5-chan but 1-5 playback: FT-710
-        if (strlen(msg) == 1 && (msg[0] < '1' || msg[0] > '5'))
-        {
-            rig_debug(RIG_DEBUG_ERR, "%s: only messages 1-5 accepted\n", __func__);
-            RETURNFUNC(-RIG_EINVAL);
-        }
+        char *msg2 = strdup(msg);  // copy so we can modify it if needed
 
-        if (!newcat_is_rig(rig, RIG_MODEL_FT710))
-        {
-            chan += 5;  // 6,7,8 needed for playback
-        }
-    }
-
-    char *msg2 = strdup(msg);  // copy so we can modify it if needed
-
-    if (strlen(msg2) == 1)
-    {
-        switch (*msg2)
-        {
-        // do all Yaeus rigs play back with chan+5?
-        case '1': msg2[0] = '6'; break;
-
-        case '2': msg2[0] = '7'; break;
-
-        case '3': msg2[0] = '8'; break;
-
-        case '4': msg2[0] = '9'; break;
-
-        case '5': msg2[0] = 'A'; break;
-
-        case '6': // we'll let these pass
-        case '7':
-        case '8':
-        case '9':
-        case 'A':
-        case 'a':
-            break;
-
-        default:
-            RETURNFUNC(-RIG_EINVAL);
-        }
-    }
-    else
-    {
         if (strlen(msg2) > 50)
         {
             msg2[51] = 0; // truncate if too long
@@ -7372,19 +7333,27 @@ int newcat_send_morse(RIG *rig, vfo_t vfo, const char *msg)
         }
 
         SNPRINTF(priv->cmd_str, sizeof(priv->cmd_str), "KM1%s;", msg2);
+        free(msg2);
         rc = newcat_set_cmd(rig);
 
         if (rc != RIG_OK)
         {
-            free(msg2);
             RETURNFUNC(-RIG_EINVAL);
         }
-
-        chan = '6'; // the channel we use to key msg 1
     }
 
-    free(msg2);
-    SNPRINTF(priv->cmd_str, sizeof(priv->cmd_str), "KY%c%c", chan, cat_term);
+    if (newcat_is_rig(rig, RIG_MODEL_FT710))
+    {
+        // KY P1 P2: P1 0 plays a CW text memory, P2 its number 1-5
+        SNPRINTF(priv->cmd_str, sizeof(priv->cmd_str), "KY0%c%c", chan, cat_term);
+    }
+    else
+    {
+        // KY P1: 6-A play the text memories 1-5 on the FT-1200, FT-2000,
+        // FT-3000, FTDX-5000, FT-891, FT-9000, FT-950, FT-991, FTDX-101MP/D and FTDX10
+        SNPRINTF(priv->cmd_str, sizeof(priv->cmd_str), "KY%c%c", "6789A"[chan - '1'],
+                 cat_term);
+    }
 
     rc = newcat_set_cmd(rig);
     RETURNFUNC(rc);
