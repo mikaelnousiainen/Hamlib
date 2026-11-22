@@ -92,6 +92,9 @@ TESTS += testicomts
 testicomts_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/rigs/icom
 testicomts_LDADD = $(top_builddir)/rigs/icom/libhamlib-icom.la $(LDADD)
 
+check_PROGRAMS += testicomusbspeed
+TESTS += testicomusbspeed
+
 check_PROGRAMS += testid5100
 TESTS += testid5100
 testid5100_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/rigs/icom
