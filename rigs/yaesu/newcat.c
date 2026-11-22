@@ -893,7 +893,8 @@ int newcat_open(RIG *rig)
             || priv->rig_id == NC_RIGID_FT991A
             || priv->rig_id == NC_RIGID_FT950
             || priv->rig_id == NC_RIGID_FTDX10
-            || priv->rig_id == NC_RIGID_FTDX3000)
+            || priv->rig_id == NC_RIGID_FTDX3000
+            || priv->rig_id == NC_RIGID_FTDX5000)
     {
         char *cmd = "EX0291;EX029;"; // FT2000/D
         int retry_save;
@@ -908,7 +909,7 @@ int newcat_open(RIG *rig)
         else if (priv->rig_id == NC_RIGID_FTDX3000
                  || rig->caps->rig_model == RIG_MODEL_FTDX3000) { cmd = "EX0391;"; set_only = 1; }
         else if (priv->rig_id == NC_RIGID_FTDX5000
-                 || rig->caps->rig_model == RIG_MODEL_FTDX5000) { cmd = "EX0331;EX033"; }
+                 || rig->caps->rig_model == RIG_MODEL_FTDX5000) { cmd = "EX0331;EX033;"; }
         else if (priv->rig_id == NC_RIGID_FTDX10
                  || rig->caps->rig_model == RIG_MODEL_FTDX10) { cmd = "EX0301091;EX030109;"; }
 
