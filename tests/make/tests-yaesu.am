@@ -17,6 +17,12 @@ testnewcatcattot_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
 testnewcatcattot_LDADD = $(PTHREAD_LIBS) \
 	$(top_builddir)/rigs/yaesu/libhamlib-yaesu.la $(LDADD)
 
+check_PROGRAMS += testnewcatmorse
+TESTS += testnewcatmorse
+testnewcatmorse_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+testnewcatmorse_LDADD = $(PTHREAD_LIBS) \
+	$(top_builddir)/rigs/yaesu/libhamlib-yaesu.la $(LDADD)
+
 check_PROGRAMS += testnewcatset
 TESTS += testnewcatset
 testnewcatset_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
