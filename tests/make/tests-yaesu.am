@@ -11,6 +11,12 @@ testftx1parsers_CPPFLAGS = $(AM_CPPFLAGS) \
 testftx1parsers_LDADD = \
 	$(top_builddir)/rigs/yaesu/libhamlib-yaesu.la $(LDADD)
 
+check_PROGRAMS += testnewcatcattot
+TESTS += testnewcatcattot
+testnewcatcattot_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+testnewcatcattot_LDADD = $(PTHREAD_LIBS) \
+	$(top_builddir)/rigs/yaesu/libhamlib-yaesu.la $(LDADD)
+
 check_PROGRAMS += testnewcatset
 TESTS += testnewcatset
 testnewcatset_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
