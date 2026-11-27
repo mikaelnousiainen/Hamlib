@@ -6,11 +6,12 @@
 # connection, while a command answered from Hamlib's own state, \chk_vfo, is answered without the rig.
 # The cache is off so that every read goes to the rig.
 #
-# Then that a client sets itself up while the rig is not open: a rigctld started while the simulated
-# IC-7610 does not answer, and a rigctld whose NET rigctl rig's own rigctld is not running yet, each
-# answer \set_vfo_opt 1 at once and keep it; once the rig answers, VFO A set and read in VFO mode, naming
-# the VFO, opens it, and the NET rigctl rig's rigctld is set to VFO mode as the rig opens, so that it
-# reads the VFO named as such and not as the frequency.
+# Then that a client sets itself up while the rig does not answer: a rigctld started while the simulated
+# IC-7610 does not answer, which opens it all the same, and a rigctld whose NET rigctl rig's own rigctld is
+# not running yet, which leaves it not open, each answer \set_vfo_opt 1 at once and keep it; once the rig
+# answers and its power status is read, VFO A is set and read in VFO mode, naming the VFO, and the NET
+# rigctl rig's rigctld is set to VFO mode as the rig opens, so that it reads the VFO named as such and not
+# as the frequency.
 
 set -u
 
@@ -101,8 +102,9 @@ else
     failed=1
 fi
 
-# set_up_and_tune sets a client up in VFO mode while the rig is not open, makes the rig answer with the
-# command given, then sets VFO A's frequency to the one given and reads it, each command naming its VFO
+# set_up_and_tune sets a client up in VFO mode while the rig is not open, or open while it answered nothing,
+# makes the rig answer with the command given, reads its power status, then sets VFO A's frequency to the one
+# given and reads it, each command naming its VFO
 set_up_and_tune() {
     LC_ALL=C perl -MIO::Socket::INET -e '
         my ($port, $answer, $frequency) = @ARGV;
@@ -120,6 +122,9 @@ set_up_and_tune() {
         print "set_vfo_opt ", reply();
         system($answer) == 0 or die "the rig could not be made to answer\n";
         sleep 1;
+        # A rig opened while it answered nothing reads as off until its power status is read again
+        print $socket "\\get_powerstat\n";
+        print "get_powerstat ", reply();
         print $socket "F VFOA $frequency\n";
         print "F ", reply();
         print $socket "f VFOA\n";
@@ -143,7 +148,11 @@ pty=$2
 kill -USR2 "$simulator_pid"
 ./rigctld -m 3078 -r "$pty" -s 115200 -t "$closed_port" -C cache_timeout=0 -vvvv >"$rigctld_log" 2>&1 &
 rigctld_pid=$!
-sleep 3
+# A rig that answers nothing is opened all the same, which takes a few timeouts before rigctld listens
+for _ in $(seq 1 60); do
+    grep -q "listening on port" "$rigctld_log" && break
+    sleep 0.5
+done
 output=$(set_up_and_tune "$closed_port" "kill -USR2 $simulator_pid" 14075000)
 kill "$rigctld_pid" "$simulator_pid" 2>/dev/null
 wait "$rigctld_pid" 2>/dev/null

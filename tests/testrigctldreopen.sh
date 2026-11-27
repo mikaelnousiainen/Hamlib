@@ -1,7 +1,8 @@
 #!/bin/sh
 # Checks that rigctld opens a rig once when it answers only after rigctld's own opens have failed: an
-# emulated IC-7610 over TCP, with async data enabled, answers nothing while rigctld starts and while
-# a client's first command opens it again, then answers. The client's next command opens the rig, and
+# emulated IC-7610 over TCP, with async data enabled, is not there while rigctld starts and while a
+# client's first command opens it again, then answers. (A rig there that answers nothing is opened all
+# the same, as one switched off is.) The client's next command opens the rig, and
 # rigctld must take it as open from then on: never ask to open it again, which closes it, and run one
 # async data handler for it, not one beside each reopen.
 
@@ -24,6 +25,9 @@ LC_ALL=C perl -MIO::Socket::INET -MIO::Select -e '
     $| = 1;
     my $answering = 0;
     $SIG{USR2} = sub { $answering = 1 };
+    print "started\n";
+    # A rig that answers nothing is opened all the same: until it answers, it is not even there
+    select(undef, undef, undef, 0.1) until $answering;
     my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $port, Listen => 5,
                                        ReuseAddr => 1) or die "listen: $!";
     print "listening\n";
@@ -63,7 +67,7 @@ LC_ALL=C perl -MIO::Socket::INET -MIO::Select -e '
 ' "$rig_port" >"$rig_log" 2>&1 &
 rig_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    grep -q "^listening" "$rig_log" && break
+    grep -q "^started" "$rig_log" && break
     sleep 0.3
 done
 
@@ -98,6 +102,7 @@ output=$(LC_ALL=C perl -MIO::Socket::INET -e '
     }
     wait_for_log(qr/rig not open\.\.\.trying to reopen/);
     kill "USR2", $rig;
+    sleep 1;    # until the rig listens
     for (1 .. 4) {
         print $socket "f\n";
         local $SIG{ALRM} = sub { die "no reply\n" };

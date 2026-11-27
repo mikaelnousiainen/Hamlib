@@ -46,8 +46,8 @@ int main(void)
 #define CIV_OK 0xfb
 #define CIV_FRAME_MAX 64
 
-/* The emulated rig opens in about two seconds; one that never answers fails
- * to open in about three */
+/* The emulated rig opens in about two seconds; one that never answers is
+ * opened, as one switched off is, in about five */
 #define OPEN_TIME_LIMIT_S 20
 
 /* What the emulated rig does with the commands it is sent */
@@ -336,7 +336,13 @@ static int open_and_close(enum rig_behavior behavior, const char *description)
     }
     else
     {
-        failures += expect(status != RIG_OK, "the rig that never answers fails to open");
+        // A rig that answers nothing is opened all the same, as one switched off is, so that it can be switched on
+        failures += expect(status == RIG_OK, "the rig that never answers is opened, as one switched off is");
+
+        if (status == RIG_OK)
+        {
+            failures += expect(rig_close(rig) == RIG_OK, "the rig closes");
+        }
     }
 
     failures += expect(tcgetattr(guard, &after) == 0, "read the port's settings after the close");
