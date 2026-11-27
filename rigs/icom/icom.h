@@ -301,6 +301,7 @@ struct icom_priv_data
     int x26cmdfails; /*!< This will get set if the 0x26 command fails so we try just once */
     int x1cx03cmdfails; /*!< This will get set if the 0x1c 0x03 command fails so we try just once */
     int poweron; /*!< To prevent powering on more than once */
+    int silent_at_open; /*!< The rig answered nothing as it was opened, as when it is switched off: the rest of its set-up waits until it answers */
     unsigned char filter; /*!< Current filter selected */
     unsigned char datamode; /*!< Current datamode */
     int spectrum_scope_count; /*!< Number of spectrum scopes, calculated from caps */

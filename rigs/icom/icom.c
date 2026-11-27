@@ -737,6 +737,7 @@ static int icom_get_usb_echo_off(RIG *rig)
     int ack_len = sizeof(ackbuf);
     struct rig_state *rs = STATE(rig);
     struct icom_priv_data *priv = (struct icom_priv_data *) rs->priv;
+    int echo_before = priv->serial_USB_echo_off;
 
     ENTERFUNC;
 
@@ -745,8 +746,12 @@ static int icom_get_usb_echo_off(RIG *rig)
 
     retval = icom_transaction(rig, C_RD_FREQ, -1, NULL, 0, ackbuf, &ack_len);
 
-    // if rig is not powered on we get no data and TIMEOUT
-    if (ack_len == 0 && retval == -RIG_ETIMEOUT) { RETURNFUNC(retval); }
+    // if rig is not powered on we get no data and TIMEOUT: its echo is as it was, unknown until it answers
+    if (ack_len == 0 && retval == -RIG_ETIMEOUT)
+    {
+        priv->serial_USB_echo_off = echo_before;
+        RETURNFUNC(retval);
+    }
 
     rig_debug(RIG_DEBUG_VERBOSE, "%s: ack_len=%d\n", __func__, ack_len);
 
@@ -1206,10 +1211,68 @@ static void icom_satmode_fix(RIG *rig, int satmode)
  * ICOM rig open routine
  * Detect echo state of USB serial port
  */
+/*
+ * icom_read_dual_watch reads whether dual watch is on, which the rig's other commands need to know
+ */
+static void icom_read_dual_watch(RIG *rig)
+{
+    struct rig_state *rs = STATE(rig);
+    int value;
+
+    rs->dual_watch = 0;
+
+    if (rig_get_func(rig, RIG_VFO_CURR, RIG_FUNC_DUAL_WATCH, &value) == RIG_OK)
+    {
+        rs->dual_watch = value;
+    }
+
+    rig_debug(RIG_DEBUG_VERBOSE, "%s: dual_watch=%d\n", __func__, rs->dual_watch);
+}
+
+/*
+ * icom_set_up_vfos reads the satellite mode, which updates the RX and TX VFOs, and finds the VFO selected where the
+ * VFO probe is asked for
+ */
+static void icom_set_up_vfos(RIG *rig)
+{
+    const struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
+    int satmode = 0;
+
+    if (rig->caps->has_get_func & RIG_FUNC_SATMODE)
+    {
+        // Getting satmode state updates RX/TX VFOs internally
+        rig_get_func(rig, RIG_VFO_CURR, RIG_FUNC_SATMODE, &satmode);
+    }
+
+    if (priv->vfo_probe)
+    {
+        icom_probe_vfo(rig);
+    }
+}
+
+/*
+ * icom_complete_open sets up a rig that answered nothing as it was opened, now that it answers: what icom_rig_open()
+ * reads of a rig that answers, its dual watch, its satellite mode and its VFO
+ */
+static void icom_complete_open(RIG *rig)
+{
+    struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
+
+    if (!priv->silent_at_open)
+    {
+        return;
+    }
+
+    rig_debug(RIG_DEBUG_VERBOSE, "%s: the rig answers: setting it up as it was opened\n", __func__);
+    priv->silent_at_open = 0;
+    priv->poweron = 1;
+    icom_read_dual_watch(rig);
+    icom_set_up_vfos(rig);
+}
+
 int icom_rig_open(RIG *rig)
 {
-    int retval, retval_echo, value;
-    int satmode = 0;
+    int retval, retval_echo;
     struct rig_state *rs = STATE(rig);
     hamlib_port_t *rp = RIGPORT(rig);
     struct icom_priv_data *priv = (struct icom_priv_data *) rs->priv;
@@ -1246,30 +1309,36 @@ retry_open:
     {
         retval = RIG_OK;
     }
-    else if (retval_echo == -RIG_ETIMEOUT)
+    else if (retval_echo == -RIG_ETIMEOUT && rs->auto_power_on)
     {
         rig_debug(RIG_DEBUG_ERR,
                   "%s: Unable to determine Icom echo status -- is rig on and connected?\n",
                   __func__);
+        rp->retry = retry_save;
         RETURNFUNC(retval_echo);
+    }
+    else if (retval_echo == -RIG_ETIMEOUT)
+    {
+        // A rig that answers nothing, as one switched off does, is opened all the same, so that
+        // rig_set_powerstat() can switch it on; the rest of its set-up waits until it answers
+        rig_debug(RIG_DEBUG_WARN,
+                  "%s: the rig does not answer, as when it is switched off: it is opened, and set up once it answers\n",
+                  __func__);
+        priv->poweron = 0;
+        priv->silent_at_open = 1;
+        rp->retry = retry_save;
+        RETURNFUNC(RIG_OK);
     }
     else
     {
         retval = retval_echo;
     }
 
+    priv->silent_at_open = 0;
+
     if (retval == RIG_OK) // then we know our echo status
     {
-        // we need to know about dual watch for later use
-        rs->dual_watch = 0;
-        retval = rig_get_func(rig, RIG_VFO_CURR, RIG_FUNC_DUAL_WATCH, &value);
-
-        if (retval == RIG_OK)
-        {
-            rs->dual_watch = value;
-        }
-
-        rig_debug(RIG_DEBUG_VERBOSE, "%s: dual_watch=%d\n", __func__, rs->dual_watch);
+        icom_read_dual_watch(rig);
         rig_debug(RIG_DEBUG_TRACE, "%s: echo status known, getting frequency\n",
                   __func__);
         rp->retry = 0;
@@ -1343,18 +1412,7 @@ retry_open:
 
     if (priv->poweron)
     {
-        if (rig->caps->has_get_func & RIG_FUNC_SATMODE)
-        {
-            // Getting satmode state updates RX/TX VFOs internally
-            rig_get_func(rig, RIG_VFO_CURR, RIG_FUNC_SATMODE, &satmode);
-        }
-
-        //rs->current_vfo = icom_current_vfo(rig);
-
-        if (priv->vfo_probe)
-        {
-            icom_probe_vfo(rig);
-        }
+        icom_set_up_vfos(rig);
     }
 
 #if 0 // do not do this here -- needs to be done when ranges are requested instead as this is very slow
@@ -8628,6 +8686,7 @@ int icom_set_powerstat(RIG *rig, powerstat_t status)
             if (echo_status >= 0)
             {
                 priv->poweron = 1;
+                icom_complete_open(rig);
             }
 
             rp->retry = retry_save;
@@ -8738,9 +8797,21 @@ int icom_set_powerstat(RIG *rig, powerstat_t status)
  * icom_get_powerstat
  * Assumes rig!=NULL, STATE(rig)->priv!=NULL
  */
+/*
+ * icom_known_off tells a rig Hamlib knows is off when it answers nothing: one it opened while it answered nothing, or
+ * switched off itself; a rig that was on and stops answering is not known to be off
+ */
+static int icom_known_off(RIG *rig)
+{
+    const struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
+
+    return priv->silent_at_open || priv->poweron == 2;
+}
+
 int icom_get_powerstat(RIG *rig, powerstat_t *status)
 {
     const struct icom_priv_caps *priv_caps = rig->caps->priv;
+    struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
     unsigned char ackbuf[MAXFRAMELEN];
     int ack_len = sizeof(ackbuf), retval;
 
@@ -8784,7 +8855,9 @@ int icom_get_powerstat(RIG *rig, powerstat_t *status)
         // These rigs cannot report their power status, so it is inferred from a frequency read
         // asked of the rig itself: the cached frequency is dropped first, so the answer is never a
         // cache hit. An answer means on; NG means standby, where the rig keeps CI-V alive and
-        // refuses the read; no answer says nothing about power and is returned as the error it is.
+        // refuses the read. No answer means off where Hamlib opened the rig while it answered
+        // nothing or switched it off itself; otherwise it says nothing about power and is returned
+        // as the error it is.
         rig_set_cache_freq(rig, RIG_VFO_A, 0);
         retval = rig_get_freq(rig, RIG_VFO_A, &freq);
 
@@ -8796,10 +8869,19 @@ int icom_get_powerstat(RIG *rig, powerstat_t *status)
         if (retval == RIG_OK)
         {
             *status = RIG_POWER_ON;
+            icom_complete_open(rig);
+            priv->poweron = 1;
         }
         else if (retval == -RIG_ERJCTED)
         {
             rig_debug(RIG_DEBUG_VERBOSE, "%s: frequency read refused, the rig is in standby\n",
+                      __func__);
+            *status = RIG_POWER_OFF;
+            retval = RIG_OK;
+        }
+        else if (retval == -RIG_ETIMEOUT && icom_known_off(rig))
+        {
+            rig_debug(RIG_DEBUG_VERBOSE, "%s: no answer from a rig opened or switched off so, it is off\n",
                       __func__);
             *status = RIG_POWER_OFF;
             retval = RIG_OK;
@@ -8819,6 +8901,14 @@ int icom_get_powerstat(RIG *rig, powerstat_t *status)
         retval = icom_transaction(rig, C_SET_PWR, -1, NULL, 0,
                                   ackbuf, &ack_len);
 
+        if (retval == -RIG_ETIMEOUT && icom_known_off(rig))
+        {
+            rig_debug(RIG_DEBUG_VERBOSE, "%s: no answer from a rig opened or switched off so, it is off\n",
+                      __func__);
+            *status = RIG_POWER_OFF;
+            RETURNFUNC(RIG_OK);
+        }
+
         if (retval != RIG_OK)
         {
             // Assume power is OFF if getting power status fails
@@ -8831,6 +8921,12 @@ int icom_get_powerstat(RIG *rig, powerstat_t *status)
         }
 
         *status = ackbuf[1] == S_PWR_ON ? RIG_POWER_ON : RIG_POWER_OFF;
+
+        if (*status == RIG_POWER_ON)
+        {
+            icom_complete_open(rig);
+            priv->poweron = 1;
+        }
     }
 
     RETURNFUNC(RIG_OK);
