@@ -169,6 +169,7 @@ EXTRA_DIST = \
 	testicomsilentopen.sh \
 	testicomvfoprobe.sh \
 	testnetampctl.sh \
+	testportshared.sh \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
@@ -192,6 +193,7 @@ check_SCRIPTS = \
 	testicomsilentopen.sh \
 	testicomvfoprobe.sh \
 	testnetampctl.sh \
+	testportshared.sh \
 	testrigctldchkvfo.sh \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
