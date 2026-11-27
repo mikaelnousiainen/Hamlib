@@ -1595,6 +1595,8 @@ int HAMLIB_API rig_open(RIG *rig)
 
         if (status != RIG_OK)
         {
+            // The retries taken away while the backend opened the rig are given back, for the next open
+            rp->retry = retry_save;
             remove_opened_rig(rig);
             port_close(rp, rp->type.rig);
             rs->comm_state = 0;
@@ -1650,6 +1652,7 @@ int HAMLIB_API rig_open(RIG *rig)
 
     if (skip_init)
     {
+        rp->retry = retry_save;
         add_opened_rig(rig);
         RETURNFUNC2(RIG_OK);
     }
@@ -1658,6 +1661,7 @@ int HAMLIB_API rig_open(RIG *rig)
 
     if (status < 0)
     {
+        rp->retry = retry_save;
         port_close(rp, rp->type.rig);
         rs->comm_status = RIG_COMM_STATUS_ERROR;
         RETURNFUNC2(status);
@@ -1673,6 +1677,7 @@ int HAMLIB_API rig_open(RIG *rig)
             rig_debug(RIG_DEBUG_ERR, "%s: cw_data_handler_start failed: %.23000s\n", __func__,
                       rigerror(status));
             async_data_handler_stop(rig);
+            rp->retry = retry_save;
             port_close(rp, rp->type.rig);
             rs->comm_status = RIG_COMM_STATUS_ERROR;
             RETURNFUNC2(status);
