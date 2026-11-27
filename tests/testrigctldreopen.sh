@@ -102,7 +102,7 @@ output=$(LC_ALL=C perl -MIO::Socket::INET -e '
     }
     wait_for_log(qr/rig not open\.\.\.trying to reopen/);
     kill "USR2", $rig;
-    sleep 1;    # until the rig listens
+    sleep 11;   # until the rig listens, and rigctld opens it again: not within 10 seconds of its last open
     for (1 .. 4) {
         print $socket "f\n";
         local $SIG{ALRM} = sub { die "no reply\n" };

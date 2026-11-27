@@ -38,6 +38,7 @@
 
 extern powerstat_t rig_powerstat;
 extern int is_rigctld;
+extern int rigctld_reopen_interval_ms;
 static char captured_description[sizeof(((channel_t *)0)->channel_desc)];
 static freq_t captured_freq;
 static double captured_msec;
@@ -2204,6 +2205,8 @@ int main(void)
     char *empty_command[] = { "testctlparser", "w", "" };
     int ret;
 
+    // Each case opens the rig as its command needs, whatever an earlier case's open did, not at rigctld's pace
+    rigctld_reopen_interval_ms = 0;
     rig_load_backend("dummy");
     rig = rig_init(RIG_MODEL_DUMMY);
 
