@@ -1086,6 +1086,44 @@ int rigctl_refresh_powerstat(RIG *rig)
     return retcode;
 }
 
+/* rigctld opens a rig that is not open, after an open of it before a command failed, at most once in this time: each
+ * open of a serial port raises its DTR and RTS lines, which may key a rig, and a command that cannot open the rig is
+ * answered with the failed open's error until it is tried again */
+int rigctld_reopen_interval_ms = 10000;
+
+/* When an open of the rig before a command last failed, and its error, 0 once one succeeds; the rig is one per
+ * rigctld, and commands are dispatched holding its lock */
+static struct timespec rigctld_reopen_failed_time;
+static int rigctld_reopen_failure;
+
+/* rigctl_reopen opens a rig that is not open again before a command; in rigctld not within
+ * rigctld_reopen_interval_ms of an open of it that failed, whose error is then given */
+static int rigctl_reopen(RIG *rig)
+{
+    int retcode;
+
+    if (is_rigctld && rigctld_reopen_failure != RIG_OK
+            && elapsed_ms(&rigctld_reopen_failed_time, HAMLIB_ELAPSED_GET) < rigctld_reopen_interval_ms)
+    {
+        rig_debug(RIG_DEBUG_VERBOSE, "%s: rig not open, its open failed less than %d ms ago\n", __func__,
+                  rigctld_reopen_interval_ms);
+        return rigctld_reopen_failure;
+    }
+
+    rig_debug(RIG_DEBUG_WARN, "%s: %p rig not open...trying to reopen\n",
+              __func__, &STATE(rig)->comm_state);
+
+    retcode = rig_open(rig);
+    rigctld_reopen_failure = retcode;
+
+    if (retcode != RIG_OK)
+    {
+        elapsed_ms(&rigctld_reopen_failed_time, HAMLIB_ELAPSED_SET);
+    }
+
+    return retcode;
+}
+
 static int rigctl_dispatch_ready(RIG *rig, const struct test_table *cmd_entry,
                                  unsigned char cmd, int preauth_command,
                                  int ext_resp, int vfo_opt, int *open_retcode)
@@ -1105,9 +1143,7 @@ static int rigctl_dispatch_ready(RIG *rig, const struct test_table *cmd_entry,
             && cmd_entry->cmd != 0xa5 // client_version
             && cmd_entry->cmd != 0xf2) // set_vfo_opt
     {
-        rig_debug(RIG_DEBUG_WARN, "%s: %p rig not open...trying to reopen\n",
-                  __func__, &rs->comm_state);
-        *open_retcode = rig_open(rig);
+        *open_retcode = rigctl_reopen(rig);
 
         if (is_rigctld && *open_retcode == RIG_OK)
         {
