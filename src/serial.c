@@ -351,8 +351,8 @@ int HAMLIB_API serial_open(hamlib_port_t *rp)
     rp->fd = fd;
 
 #ifdef HAVE_TIOCEXCL
-    /* Set Exclusive Mode on the TTY device */
-    if (IOCTL(fd, TIOCEXCL, NULL) < 0)
+    /* Set Exclusive Mode on the TTY device, unless the port is shared with another program */
+    if (!rp->shared && IOCTL(fd, TIOCEXCL, NULL) < 0)
     {
         perror("Failed to set TIOCEXCL");
     }

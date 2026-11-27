@@ -165,6 +165,8 @@
 #define TOK_STREAM_KEEPALIVE_INTERVAL  TOKEN_FRONTEND(146)
 /** \brief rig: Stream resampler quality: best, medium (default) or fast */
 #define TOK_STREAM_RESAMPLE_QUALITY  TOKEN_FRONTEND(147)
+/** \brief rig: Open the serial port shared, not for exclusive use */
+#define TOK_PORT_SHARED  TOKEN_FRONTEND(148)
 
 /*
  * rotator specific tokens

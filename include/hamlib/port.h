@@ -118,6 +118,7 @@ typedef struct hamlib_port {
     int fd_sync_error_read;     /*!< file descriptor for reading synchronous data error codes */
 #endif
     short timeout_retry;    /*!< number of retries to make in case of read timeout errors, some serial interfaces may require this, 0 to disable */
+    short shared;           /*!< If true a serial port is opened shared, not for exclusive use, so that another program may open it too, as to switch its RTS or DTR line */
 // Additions go right above this line
 } hamlib_port_t;
 

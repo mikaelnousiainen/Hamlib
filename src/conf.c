@@ -241,6 +241,11 @@ static const struct confparams frontend_cfg_params[] =
         "0", RIG_CONF_CHECKBUTTON, { }
     },
     {
+        TOK_PORT_SHARED, "port_shared", "Share the serial port with other programs",
+        "True opens the serial port without exclusive use, so that another program may open it too, as one that switches its RTS or DTR line to key CW",
+        "0", RIG_CONF_CHECKBUTTON, { }
+    },
+    {
         TOK_TWIDDLE_TIMEOUT, "twiddle_timeout", "Timeout(secs) to resume VFO polling when twiddling VFO",
         "For satellite ops when VFOB is twiddled will pause VFOB commands until timeout",
         "0", RIG_CONF_NUMERIC, { .n = { 0, 100, 1 } }
@@ -906,6 +911,15 @@ static int frontend_set_conf(RIG *rig, hamlib_token_t token, const char *val)
         rp->flushx = val_i ? 1 : 0;
         break;
 
+    case TOK_PORT_SHARED:
+        if (1 != sscanf(val, "%ld", &val_i))
+        {
+            return -RIG_EINVAL; //value format error
+        }
+
+        rp->shared = val_i ? 1 : 0;
+        break;
+
     case TOK_TWIDDLE_TIMEOUT:
         if (1 != sscanf(val, "%ld", &val_i))
         {
@@ -1435,6 +1449,10 @@ static int frontend_get_conf2(RIG *rig, hamlib_token_t token, char *val,
 
     case TOK_FLUSHX:
         SNPRINTF(val, val_len, "%d", rp->flushx);
+        break;
+
+    case TOK_PORT_SHARED:
+        SNPRINTF(val, val_len, "%d", rp->shared);
         break;
 
     case TOK_DISABLE_YAESU_BANDSELECT:
