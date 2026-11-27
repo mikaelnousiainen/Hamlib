@@ -166,6 +166,7 @@ EXTRA_DIST = \
 	testdaemonclose.sh \
 	testdebuglevels.sh \
 	testicompowerstat.sh \
+	testicomsilentopen.sh \
 	testicomvfoprobe.sh \
 	testnetampctl.sh \
 	testrigctldchkvfo.sh \
@@ -187,6 +188,7 @@ check_SCRIPTS = \
 	testdaemonclose.sh \
 	testdebuglevels.sh \
 	testicompowerstat.sh \
+	testicomsilentopen.sh \
 	testicomvfoprobe.sh \
 	testnetampctl.sh \
 	testrigctldchkvfo.sh \

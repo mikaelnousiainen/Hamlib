@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <signal.h>
 #include <sys/types.h>
 
 #include "misc.h"
@@ -40,6 +41,8 @@ int satmode = 0;
 int agc_time = 1;
 int ovf_status = 0;
 int powerstat = 1;
+// woken is a switched-off rig's CI-V woken by a run of FE, which then takes 18 01 to switch the rig on
+int woken = 0;
 int keyertype = 0;
 unsigned char civ_addr = 0x94;  // 94=IC7300, B6=IC7300MK2 (defaults)
 
@@ -50,8 +53,28 @@ frameGet(int fd, unsigned char *buf)
     memset(buf, 0, BUFSIZE);
     unsigned char c;
 
+    // fe_run counts the FE read in a row: more than a frame's preamble of two is a run, which wakes a switched-off
+    // rig's CI-V; the frame after a run starts with its last two
+    int fe_run = 0;
+
     while (read(fd, &c, 1) > 0)
     {
+        if (c == 0xfe && ++fe_run > 2)
+        {
+            if (fe_run == 3 && !powerstat)
+            {
+                printf("Woken by a run of FE: 18 01 switches the rig on\n");
+                woken = 1;
+            }
+
+            continue;
+        }
+
+        if (c != 0xfe)
+        {
+            fe_run = 0;
+        }
+
         buf[i++] = c;
 
         if (c == 0xfd)
@@ -63,21 +86,6 @@ frameGet(int fd, unsigned char *buf)
             //n = write(fd, buf, i);
             //if (n != i) { printf("%s: error on write: %s\n", __func__, strerror(errno)); }
             return i;
-        }
-
-        if (i > 2 && c == 0xfe)
-        {
-            printf("Turning power on due to 0xfe string\n");
-            powerstat = 1;
-            int j;
-
-            for (j = i; j < 175; ++j)
-            {
-                if (read(fd, &c, 1) < 0) { break; }
-            }
-
-            i = 0;
-            continue;
         }
     }
 
@@ -394,7 +402,15 @@ void frameParse(int fd, unsigned char *frame, int len)
 
         break;
 
-    case 0x18: // miscellaneous things
+    case 0x18: // power: 18 00 acknowledged, then the rig switches off and answers nothing; 18 01 acknowledged
+        if (frame[5] == 0x00 || frame[5] == 0x01)
+        {
+            powerstat = frame[5] == 0x01;
+            printf("Power %s\n", powerstat ? "on" : "off");
+            n = acknak(fd, frame, ACK);
+            break;
+        }
+
         frame[5] = 1;
         frame[6] = 0xfd;
         n = write(fd, frame, 7);
@@ -690,10 +706,33 @@ printf("%cVFOB: mode=%s datamode=%d width=%02x freq=%.0f\n", vfob, mode_names[mo
        freqB);
 }
 
+// SIGUSR1 presses the rig's power button: switched off, it switches on, and on, it switches off
+static volatile sig_atomic_t button_pressed = 0;
+
+static void pressPowerButton(int signum)
+{
+    (void)signum;
+    button_pressed = 1;
+}
+
 int main(int argc, char **argv)
 {
 unsigned char buf[BUFSIZE];
 int fd = openPort(argv[1]);
+
+// "off" after the port starts the rig switched off: it answers nothing until a run of FE and 18 01
+if (argc > 2 && strcmp(argv[2], "off") == 0)
+{
+    powerstat = 0;
+    printf("Switched off\n");
+}
+
+// SA_RESTART, so the button does not interrupt a read of the port, which would look like a lost port
+struct sigaction button;
+memset(&button, 0, sizeof(button));
+button.sa_handler = pressPowerButton;
+button.sa_flags = SA_RESTART;
+sigaction(SIGUSR1, &button, NULL);
 
 printf("%s: %s\n", argv[0], rig_version());
 #ifdef X25
@@ -722,16 +761,27 @@ while (1)
         fd = openPort(argv[1]);
     }
 
-    if (powerstat)
+    // The button pressed while a frame was awaited takes effect before that frame is answered
+    if (button_pressed)
+    {
+        button_pressed = 0;
+        powerstat = !powerstat;
+        woken = 0;
+        printf("Power button: %s\n", powerstat ? "on" : "off");
+    }
+
+    // Switched off, the rig answers nothing but 18 01 after a run of FE woke its CI-V
+    if (!powerstat && !(woken && len > 5 && buf[4] == 0x18 && buf[5] == 0x01))
+    {
+        printf("Switched off: not answering\n");
+    }
+    else if (len > 0)
     {
         unsigned char tmp = buf[2];
         buf[2] = buf[3];
         buf[3] = tmp;
+        woken = 0;
         frameParse(fd, buf, len);
-    }
-    else
-    {
-        hl_usleep(1000 * 1000);
     }
 
     rigStatus();

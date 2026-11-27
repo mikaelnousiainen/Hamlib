@@ -35,6 +35,10 @@ int satmode = 0;
 int agc_time = 1;
 int ovf_status = 0;
 int powerstat = 1;
+// switched_off is the rig switched off at its power button: it answers nothing, unlike standby, until a run of FE
+// wakes its CI-V (woken) and 18 01 switches it on
+int switched_off = 0;
+int woken = 0;
 int datamode = 0;
 int keyspd = 130; // 130=20WPM
 int ipp = 0;
@@ -49,8 +53,28 @@ frameGet(int fd, unsigned char *buf)
     memset(buf, 0, BUFSIZE);
     unsigned char c;
 
+    // fe_run counts the FE read in a row: more than a frame's preamble of two is a run, which wakes a switched-off
+    // rig's CI-V; the frame after a run starts with its last two
+    int fe_run = 0;
+
     while (read(fd, &c, 1) > 0)
     {
+        if (c == 0xfe && ++fe_run > 2)
+        {
+            if (fe_run == 3 && switched_off)
+            {
+                printf("Woken by a run of FE: 18 01 switches the rig on\n");
+                woken = 1;
+            }
+
+            continue;
+        }
+
+        if (c != 0xfe)
+        {
+            fe_run = 0;
+        }
+
         buf[i++] = c;
         //printf("i=%d, c=0x%02x\n",i,c);
 
@@ -58,21 +82,6 @@ frameGet(int fd, unsigned char *buf)
         {
             dumphex(buf, i);
             return i;
-        }
-
-        if (i > 2 && c == 0xfe)
-        {
-            printf("Turning power on due to 0xfe string\n");
-            powerstat = 1;
-            int j;
-
-            for (j = i; j < 175; ++j)
-            {
-                if (read(fd, &c, 1) < 0) { break; }
-            }
-
-            i = 0;
-            continue;
         }
     }
 
@@ -754,10 +763,32 @@ static void pullCable(int signum)
     silent = !silent;
 }
 
+// SIGUSR1 presses the rig's power button: switched off, it switches on, and otherwise it switches off
+static volatile sig_atomic_t button_pressed = 0;
+
+static void pressPowerButton(int signum)
+{
+    (void)signum;
+    button_pressed = 1;
+}
+
 int main(int argc, char **argv)
 {
     unsigned char buf[BUFSIZE];
     int fd = openPort(argv[1]);
+
+    // "off" after the port starts the rig switched off: it answers nothing until a run of FE and 18 01
+    if (argc > 2 && strcmp(argv[2], "off") == 0)
+    {
+        switched_off = 1;
+        printf("Switched off\n");
+    }
+
+    struct sigaction button;
+    memset(&button, 0, sizeof(button));
+    button.sa_handler = pressPowerButton;
+    button.sa_flags = SA_RESTART;
+    sigaction(SIGUSR1, &button, NULL);
 
     // SA_RESTART, so the cable does not interrupt a read of the port, which would look like a lost port
     struct sigaction cable;
@@ -795,9 +826,33 @@ int main(int argc, char **argv)
             fd = openPort(argv[1]);
         }
 
+        // The button pressed while a frame was awaited takes effect before that frame is answered
+        if (button_pressed)
+        {
+            button_pressed = 0;
+            switched_off = !switched_off;
+            powerstat = !switched_off;
+            woken = 0;
+            printf("Power button: %s\n", switched_off ? "off" : "on");
+        }
+
         if (silent)
         {
             printf("Cable pulled: not answering\n");
+        }
+        else if (switched_off)
+        {
+            // Switched off, the rig answers nothing but 18 01 after a run of FE woke its CI-V
+            if (woken && len > 5 && buf[4] == 0x18 && buf[5] == 0x01)
+            {
+                switched_off = 0;
+                woken = 0;
+                frameParse(fd, buf, len);
+            }
+            else
+            {
+                printf("Switched off: not answering\n");
+            }
         }
         else if (powerstat || (len > 5 && buf[4] == 0x18))
         {
