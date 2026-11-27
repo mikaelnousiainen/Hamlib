@@ -75,5 +75,8 @@ TESTS += testrigopenretry
 check_PROGRAMS += testserialclose
 TESTS += testserialclose
 
+check_PROGRAMS += testsharedptt
+TESTS += testsharedptt
+
 check_PROGRAMS += testtunercontrol
 TESTS += testtunercontrol
