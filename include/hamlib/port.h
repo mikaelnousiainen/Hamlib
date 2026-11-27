@@ -118,6 +118,7 @@ typedef struct hamlib_port {
     int fd_sync_error_read;     /*!< file descriptor for reading synchronous data error codes */
 #endif
     short timeout_retry;    /*!< number of retries to make in case of read timeout errors, some serial interfaces may require this, 0 to disable */
+    short shared;           /*!< If true a serial port is opened shared, not for exclusive use (but on Windows, which opens a port for one program alone), so that another program may open it too, as to switch its RTS or DTR line: the rig's port with port_shared; a PTT port of its own with ptt_port_shared, held open from rig_open() to rig_close(); a DCD port of its own with dcd_port_shared, its RTS and DTR set low as it opens */
 // Additions go right above this line
 } hamlib_port_t;
 

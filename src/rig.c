@@ -1405,7 +1405,13 @@ int HAMLIB_API rig_open(RIG *rig)
                 }
             }
 
-            ser_close(pttp);
+            /* A shared port stays open until rig_close(): every open raises
+               RTS and DTR, so an open at PTT on would key the line another
+               program keys from it as the rig starts to transmit */
+            if (RIG_OK != status || !pttp->shared)
+            {
+                ser_close(pttp);
+            }
         }
 
         break;
@@ -1500,9 +1506,29 @@ int HAMLIB_API rig_open(RIG *rig)
         {
             dcdp->fd = rp->fd;
         }
+        else if (pttp->fd >= 0 && strcmp(dcdp->pathname, pttp->pathname) == 0
+                 && (pttp->type.ptt == RIG_PTT_SERIAL_RTS
+                     || pttp->type.ptt == RIG_PTT_SERIAL_DTR))
+        {
+            /* The PTT port, held open as it is shared: another open would
+               raise RTS and DTR again after the PTT set them low */
+            dcdp->fd = pttp->fd;
+        }
         else
         {
             dcdp->fd = ser_open(dcdp);
+
+            /* Another program may key from a shared port's RTS or DTR,
+               which the open has just raised: set low, as a PTT port's */
+            if (dcdp->fd >= 0 && dcdp->shared
+                    && (ser_set_dtr(dcdp, 0) != RIG_OK
+                        || ser_set_rts(dcdp, 0) != RIG_OK))
+            {
+                rig_debug(RIG_DEBUG_WARN,
+                          "%s: cannot set RTS and DTR low on DCD device \"%s\"\n",
+                          __func__,
+                          dcdp->pathname);
+            }
         }
 
         if (dcdp->fd < 0)
@@ -1822,6 +1848,7 @@ int HAMLIB_API rig_close(RIG *rig)
     const struct rig_caps *caps;
     hamlib_port_t *rp, *pttp, *dcdp;
     struct rig_state *rs;
+    int dcd_reads_ptt;
 
     if (!rig || !rig->caps)
     {
@@ -1873,6 +1900,9 @@ int HAMLIB_API rig_close(RIG *rig)
         caps->rig_close(rig);
     }
 
+    /* A DCD port of its own may read the PTT port's descriptor, which is
+       closed with the PTT port */
+    dcd_reads_ptt = pttp->fd >= 0 && dcdp->fd == pttp->fd;
 
     /*
      * FIXME: what happens if PTT and rig ports are the same?
@@ -1947,7 +1977,7 @@ int HAMLIB_API rig_close(RIG *rig)
     case RIG_DCD_SERIAL_DSR:
     case RIG_DCD_SERIAL_CTS:
     case RIG_DCD_SERIAL_CAR:
-        if (dcdp->fd != rp->fd)
+        if (dcdp->fd != rp->fd && !dcd_reads_ptt)
         {
             port_close(dcdp, RIG_PORT_SERIAL);
         }
@@ -3966,10 +3996,11 @@ int HAMLIB_API rig_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
         rig_debug(RIG_DEBUG_TRACE, "%s:  rigport=%s, pttport=%s, ptt_share=%d\n",
                   __func__, rp->pathname, pttp->pathname, rs->ptt_share);
 
+        /* free the port, unless it is shared: that one stays open until
+           rig_close(), as each open raises RTS and DTR */
         if (strcmp(pttp->pathname, rp->pathname)
-                && ptt == RIG_PTT_OFF && rs->ptt_share != 0)
+                && ptt == RIG_PTT_OFF && rs->ptt_share != 0 && !pttp->shared)
         {
-            /* free the port */
             ser_close(pttp);
         }
 
@@ -4019,10 +4050,11 @@ int HAMLIB_API rig_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
         rig_debug(RIG_DEBUG_TRACE, "%s:  rigport=%s, pttport=%s, ptt_share=%d\n",
                   __func__, rp->pathname, pttp->pathname, rs->ptt_share);
 
+        /* free the port, unless it is shared: that one stays open until
+           rig_close(), as each open raises RTS and DTR */
         if (strcmp(pttp->pathname, rp->pathname)
-                && ptt == RIG_PTT_OFF && rs->ptt_share != 0)
+                && ptt == RIG_PTT_OFF && rs->ptt_share != 0 && !pttp->shared)
         {
-            /* free the port */
             ser_close(pttp);
         }
 

@@ -351,8 +351,8 @@ int HAMLIB_API serial_open(hamlib_port_t *rp)
     rp->fd = fd;
 
 #ifdef HAVE_TIOCEXCL
-    /* Set Exclusive Mode on the TTY device */
-    if (IOCTL(fd, TIOCEXCL, NULL) < 0)
+    /* Set Exclusive Mode on the TTY device, unless the port is shared with another program */
+    if (!rp->shared && IOCTL(fd, TIOCEXCL, NULL) < 0)
     {
         perror("Failed to set TIOCEXCL");
     }
@@ -988,8 +988,8 @@ int ser_open(hamlib_port_t *p)
     p->fd = ret;
 
 #ifdef HAVE_TIOCEXCL
-    /* Set Exclusive Mode on the TTY device */
-    if (ret >= 0 && IOCTL(ret, TIOCEXCL, NULL) < 0)
+    /* Set Exclusive Mode on the TTY device, unless the port is shared with another program */
+    if (ret >= 0 && !p->shared && IOCTL(ret, TIOCEXCL, NULL) < 0)
     {
         perror("Failed to set TIOCEXCL");
     }

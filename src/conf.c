@@ -241,6 +241,21 @@ static const struct confparams frontend_cfg_params[] =
         "0", RIG_CONF_CHECKBUTTON, { }
     },
     {
+        TOK_PORT_SHARED, "port_shared", "Share the serial port with other programs",
+        "True opens the serial port without exclusive use, so that another program may open it too, as one that switches its RTS or DTR line to key CW. On Windows a port stays the rig's alone",
+        "0", RIG_CONF_CHECKBUTTON, { }
+    },
+    {
+        TOK_PTT_PORT_SHARED, "ptt_port_shared", "Share the PTT port with other programs",
+        "True opens a PTT port of the rig's own without exclusive use, so that another program may open it too, as one that switches its other line to key CW, and holds it open until the rig is closed, ptt_share notwithstanding, as each open raises RTS and DTR. On Windows a port stays the rig's alone",
+        "0", RIG_CONF_CHECKBUTTON, { }
+    },
+    {
+        TOK_DCD_PORT_SHARED, "dcd_port_shared", "Share the DCD port with other programs",
+        "True opens a DCD port of the rig's own without exclusive use, so that another program may open it too, as one that switches its RTS or DTR line to key CW, and sets both lines low as it opens, as the open raises them; a squelch contact powered from either line needs it off. On Windows a port stays the rig's alone",
+        "0", RIG_CONF_CHECKBUTTON, { }
+    },
+    {
         TOK_TWIDDLE_TIMEOUT, "twiddle_timeout", "Timeout(secs) to resume VFO polling when twiddling VFO",
         "For satellite ops when VFOB is twiddled will pause VFOB commands until timeout",
         "0", RIG_CONF_NUMERIC, { .n = { 0, 100, 1 } }
@@ -906,6 +921,33 @@ static int frontend_set_conf(RIG *rig, hamlib_token_t token, const char *val)
         rp->flushx = val_i ? 1 : 0;
         break;
 
+    case TOK_PORT_SHARED:
+        if (1 != sscanf(val, "%ld", &val_i))
+        {
+            return -RIG_EINVAL; //value format error
+        }
+
+        rp->shared = val_i ? 1 : 0;
+        break;
+
+    case TOK_PTT_PORT_SHARED:
+        if (1 != sscanf(val, "%ld", &val_i))
+        {
+            return -RIG_EINVAL; //value format error
+        }
+
+        pttp->shared = val_i ? 1 : 0;
+        break;
+
+    case TOK_DCD_PORT_SHARED:
+        if (1 != sscanf(val, "%ld", &val_i))
+        {
+            return -RIG_EINVAL; //value format error
+        }
+
+        dcdp->shared = val_i ? 1 : 0;
+        break;
+
     case TOK_TWIDDLE_TIMEOUT:
         if (1 != sscanf(val, "%ld", &val_i))
         {
@@ -1435,6 +1477,18 @@ static int frontend_get_conf2(RIG *rig, hamlib_token_t token, char *val,
 
     case TOK_FLUSHX:
         SNPRINTF(val, val_len, "%d", rp->flushx);
+        break;
+
+    case TOK_PORT_SHARED:
+        SNPRINTF(val, val_len, "%d", rp->shared);
+        break;
+
+    case TOK_PTT_PORT_SHARED:
+        SNPRINTF(val, val_len, "%d", pttp->shared);
+        break;
+
+    case TOK_DCD_PORT_SHARED:
+        SNPRINTF(val, val_len, "%d", dcdp->shared);
         break;
 
     case TOK_DISABLE_YAESU_BANDSELECT:
