@@ -73,6 +73,12 @@ typedef bool ncboolean;
     .ctcss_sql = 1,\
 }
 
+/*
+ * The levels a newcat rig reads, of the levels it has: RIG_LEVEL_BAND_SELECT
+ * is set alone, as the BS command has a Set format and no Read or Answer
+ */
+#define NEWCAT_GET_LEVELS(levels) ((levels) & ~RIG_LEVEL_BAND_SELECT)
+
 #define YAESU_DEFAULT_VD_METER_200W_CAL \
 { \
     3, \
