@@ -73,6 +73,7 @@ testmorsestop
 testnetrigctl
 testnetrigctl.sh
 testnetrigctllocale.sh
+testnewcatbandselect
 testnewcatcattot
 testnewcatmorse
 testrig
