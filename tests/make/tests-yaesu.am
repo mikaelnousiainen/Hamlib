@@ -37,3 +37,9 @@ testnewcatwidth_LDADD = $(PTHREAD_LIBS) \
 
 $(top_builddir)/rigs/yaesu/libhamlib-yaesu.la:
 	$(MAKE) -C $(top_builddir)/rigs/yaesu/ libhamlib-yaesu.la
+
+check_PROGRAMS += testnewcatbandselect
+TESTS += testnewcatbandselect
+testnewcatbandselect_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/rigs/yaesu
+testnewcatbandselect_LDADD = \
+	$(top_builddir)/rigs/yaesu/libhamlib-yaesu.la $(LDADD)
