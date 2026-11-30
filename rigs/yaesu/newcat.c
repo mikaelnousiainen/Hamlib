@@ -9537,7 +9537,8 @@ int newcat_get_rx_bandwidth(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t *width)
         }
         else if (strlen(priv->ret_data) == 6)
         {
-            int n = sscanf(priv->ret_data, "SH%3d", &w);
+            // SH P1 P2 P2;: the receiver, 0 Main and 1 Sub, then the width
+            int n = sscanf(priv->ret_data, "SH%*1d%2d", &w);
 
             if (n != 1) { err = -RIG_EPROTO; }
         }
@@ -9770,7 +9771,11 @@ int newcat_get_rx_bandwidth(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t *width)
     } /* end if is_ft991 */
     else if (is_ftdx1200 || is_ftdx3000 || is_ftdx5000)
     {
-        if ((narrow = get_narrow(rig, RIG_VFO_MAIN)) < 0)
+        // The FTDX-5000's Sub band receiver has a narrow setting of its own
+        vfo_t narrow_vfo = (is_ftdx5000 && main_sub_vfo == '1') ? RIG_VFO_SUB :
+                           RIG_VFO_MAIN;
+
+        if ((narrow = get_narrow(rig, narrow_vfo)) < 0)
         {
             RETURNFUNC(-RIG_EPROTO);
         }
