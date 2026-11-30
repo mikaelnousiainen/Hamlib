@@ -34,6 +34,7 @@ int main(void)
 extern struct rig_caps ft450_caps;
 extern struct rig_caps ft950_caps;
 extern struct rig_caps ft9000_caps;
+extern struct rig_caps ftdx5000_caps;
 
 enum test_operation
 {
@@ -64,6 +65,11 @@ struct width_case
     const char *mode_response;
     const char *width_command;
     const char *width_response;
+    /* the VFO asked for, RIG_VFO_A when not given */
+    vfo_t vfo;
+    /* the narrow setting read after the width, by the rigs that read it */
+    const char *narrow_command;
+    const char *narrow_response;
 };
 
 static int read_frame(int fd, char *buffer, size_t capacity)
@@ -171,13 +177,14 @@ static int run_case(const struct width_case *test_case)
         .mode_response = test_case->mode_response,
         .width_command = test_case->width_command,
         .width_response = test_case->width_response,
-        .narrow_command = NULL,
-        .narrow_response = NULL,
+        .narrow_command = test_case->narrow_command,
+        .narrow_response = test_case->narrow_response,
         .status = -1
     };
     RIG *rig;
     rmode_t mode = test_case->mode;
     pbwidth_t width = test_case->width;
+    vfo_t vfo = test_case->vfo == RIG_VFO_NONE ? RIG_VFO_A : test_case->vfo;
     int retval;
 
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) != 0)
@@ -212,13 +219,13 @@ static int run_case(const struct width_case *test_case)
 
     if (test_case->operation == TEST_SET_MODE)
     {
-        retval = rig->caps->set_mode(rig, RIG_VFO_A, mode, width);
+        retval = rig->caps->set_mode(rig, vfo, mode, width);
     }
     else
     {
         mode = RIG_MODE_NONE;
         width = RIG_PASSBAND_NORMAL;
-        retval = rig->caps->get_mode(rig, RIG_VFO_A, &mode, &width);
+        retval = rig->caps->get_mode(rig, vfo, &mode, &width);
     }
 
     pthread_join(thread, NULL);
@@ -348,6 +355,23 @@ int main(void)
         {
             "FTDX-9000 get CW", RIG_MODEL_FT9000, TEST_GET_MODE,
             RIG_MODE_CW, 500, "MD0;", "MD03;", "SH0;", "SH006;"
+        },
+        /* The FTDX-5000 answers SH P1 P2 P2; and NA P1 P2;, P1 0 for the Main
+         * and 1 for the Sub band receiver */
+        {
+            "FTDX-5000 get Main USB", RIG_MODEL_FTDX5000, TEST_GET_MODE,
+            RIG_MODE_USB, 2400, "MD0;", "MD02;", "SH0;", "SH013;",
+            RIG_VFO_MAIN, "NA0;", "NA00;"
+        },
+        {
+            "FTDX-5000 get Sub USB", RIG_MODEL_FTDX5000, TEST_GET_MODE,
+            RIG_MODE_USB, 2400, "MD1;", "MD12;", "SH1;", "SH113;",
+            RIG_VFO_SUB, "NA1;", "NA10;"
+        },
+        {
+            "FTDX-5000 get Sub USB narrow default", RIG_MODEL_FTDX5000,
+            TEST_GET_MODE, RIG_MODE_USB, 1500, "MD1;", "MD12;", "SH1;",
+            "SH100;", RIG_VFO_SUB, "NA1;", "NA11;"
         }
     };
     size_t i;
@@ -356,6 +380,7 @@ int main(void)
     rig_register(&ft450_caps);
     rig_register(&ft950_caps);
     rig_register(&ft9000_caps);
+    rig_register(&ftdx5000_caps);
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     {
