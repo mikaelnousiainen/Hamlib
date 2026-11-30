@@ -19,6 +19,9 @@ int tx = 0;
 int ai = 0;
 int sh = 25;
 int na = 0;
+// the Sub band receiver's width and narrow setting
+int sh1 = 25;
+int na1 = 0;
 int ex039 = 0;
 int ex103 = 0;
 
@@ -133,7 +136,7 @@ int main(int argc, char *argv[])
             snprintf(buf, sizeof(buf), "MD0%d;", md0);
             n = write(fd, buf, strlen(buf));
         }
-        else if (strncmp(buf, "MD0", 2) == 0)
+        else if (strncmp(buf, "MD0", 3) == 0)
         {
             sscanf(buf, "MD0%d", &md0);
         }
@@ -142,7 +145,7 @@ int main(int argc, char *argv[])
             snprintf(buf, sizeof(buf), "MD1%d;", md1);
             n = write(fd, buf, strlen(buf));
         }
-        else if (strncmp(buf, "MD1", 2) == 0)
+        else if (strncmp(buf, "MD1", 3) == 0)
         {
             sscanf(buf, "MD1%d", &md1);
         }
@@ -190,6 +193,24 @@ int main(int argc, char *argv[])
         else if (strncmp(buf, "NA0", 3) == 0)
         {
             sscanf(buf, "NA0%d", &na);
+        }
+        else if (strcmp(buf, "SH1;") == 0)
+        {
+            snprintf(buf, sizeof(buf), "SH1%02d;", sh1);
+            n = write(fd, buf, strlen(buf));
+        }
+        else if (strncmp(buf, "SH1", 3) == 0)
+        {
+            sscanf(buf, "SH1%d", &sh1);
+        }
+        else if (strcmp(buf, "NA1;") == 0)
+        {
+            snprintf(buf, sizeof(buf), "NA1%d;", na1);
+            n = write(fd, buf, strlen(buf));
+        }
+        else if (strncmp(buf, "NA1", 3) == 0)
+        {
+            sscanf(buf, "NA1%d", &na1);
         }
         else if (strcmp(buf, "EX039;") == 0)
         {
