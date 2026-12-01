@@ -65,6 +65,14 @@
 #  include <netdb.h>
 #endif
 
+#ifdef HAVE_SYS_STAT_H
+#  include <sys/stat.h>
+#endif
+
+#ifdef HAVE_TERMIOS_H
+#  include <termios.h>
+#endif
+
 #include <pthread.h>
 
 #include "hamlib/rig.h"
@@ -192,6 +200,28 @@ static int rigctld_close_rig(void)
     rigctld_stream_registry_close_all(&g_stream_registry);
     retcode = rig_close(my_rig);
     return retcode;
+}
+
+/* Whether rigctld keeps its rig's port open through i/o errors: a shared port (port_shared=1)
+ * whose device is still there. Another program holds a shared port open too, so closing it
+ * resets nothing, and every open raises the port's DTR and RTS lines, which may key the rig.
+ * A device that is gone leaves its terminal hung up, refusing every request, or its path
+ * naming another device or none: that port is opened again, as a port that is not shared is. */
+static int rigctld_keeps_port(const hamlib_port_t *port)
+{
+#if defined(HAVE_TERMIOS_H) && defined(HAVE_SYS_STAT_H)
+    struct termios settings;
+    struct stat opened, named;
+
+    return port->shared && port->fd >= 0
+           && tcgetattr(port->fd, &settings) == 0
+           && fstat(port->fd, &opened) == 0
+           && stat(port->pathname, &named) == 0
+           && opened.st_rdev == named.st_rdev;
+#else
+    (void)port;
+    return 0;
+#endif
 }
 
 #ifdef WIN32
@@ -1588,6 +1618,24 @@ void *handle_socket(void *arg)
         else if (retcode <= 0)
         {
             consecutive_io_errors = 0;
+        }
+
+        // A shared port whose device is still there is kept open: its writes fail with a full
+        // queue (EAGAIN) while the device does not send, which reopening the port does not mend
+        if (consecutive_io_errors >= RIGCTLD_REOPEN_AFTER_IO_ERRORS)
+        {
+            int keep_port;
+
+            mutex_rigctld(1);
+            keep_port = rigctld_keeps_port(RIGPORT(my_rig));
+            mutex_rigctld(0);
+
+            if (keep_port)
+            {
+                consecutive_io_errors = 0;
+                rig_debug(RIG_DEBUG_WARN, "%s: i/o errors on the shared port %s, whose device is "
+                          "still there: not opened again\n", __func__, RIGPORT(my_rig)->pathname);
+            }
         }
 
         if ((!handle_data_arg->use_password || handle_data_arg->is_passwordOK)
