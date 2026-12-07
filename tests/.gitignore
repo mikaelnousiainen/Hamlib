@@ -76,6 +76,7 @@ testnetrigctllocale.sh
 testnewcatbandselect
 testnewcatcattot
 testnewcatmorse
+testportopenclose
 testreadblockeof
 testrig
 testrig.sh
