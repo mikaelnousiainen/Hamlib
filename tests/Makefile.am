@@ -171,6 +171,7 @@ EXTRA_DIST = \
 	testnetampctl.sh \
 	testportshared.sh \
 	testrigctldchkvfo.sh \
+	testrigctldportgone.sh \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
 	testrigctldsharedreopen.sh \
@@ -196,6 +197,7 @@ check_SCRIPTS = \
 	testnetampctl.sh \
 	testportshared.sh \
 	testrigctldchkvfo.sh \
+	testrigctldportgone.sh \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
 	testrigctldsharedreopen.sh \
