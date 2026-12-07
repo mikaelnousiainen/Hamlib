@@ -1256,6 +1256,20 @@ static int read_block_generic(hamlib_port_t *p, unsigned char *rxbuffer,
             return -RIG_EIO;
         }
 
+        /*
+         * The port was readable, yet gave no data: end of file. A serial port
+         * that has hung up, as when its USB device leaves the bus, or a closed
+         * connection stays readable and gives no data again and again, so
+         * waiting for more would never time out.
+         */
+        if (rd_count == 0)
+        {
+            rig_debug(RIG_DEBUG_ERR,
+                      "%s(): end of file after %d chars, the port hung up or closed, direct=%d\n",
+                      __func__, total_count, direct);
+            return -RIG_EIO;
+        }
+
         total_count += rd_count;
         count -= rd_count;
     }
