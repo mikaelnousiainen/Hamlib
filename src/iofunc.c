@@ -284,8 +284,12 @@ int HAMLIB_API port_open(hamlib_port_t *p)
             want_state_delay = 1;
         }
 
+        /* A port whose RTS or DTR cannot be set is closed again: serial_open()
+         * took it for this program's use alone, and a descriptor left open
+         * would hold it, every later open of it refused as busy */
         if (status != 0)
         {
+            ser_close(p);
             return (status);
         }
 
@@ -299,6 +303,7 @@ int HAMLIB_API port_open(hamlib_port_t *p)
         if (status != 0)
         {
             rig_debug(RIG_DEBUG_ERR, "%s: set_dtr status=%d\n", __func__, status);
+            ser_close(p);
             return (status);
         }
 
