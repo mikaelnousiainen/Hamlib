@@ -387,44 +387,54 @@ ROT *HAMLIB_API rot_init(rot_model_t rot_model)
 
 
 /*
- * Closes the rotator's port and marks the rotator closed: rot_close() does so after the backend's
- * own close, and rot_open() when it fails once the port is open, so that the rotator can be opened
- * again
+ * Closes one of the rotator's ports, if it is open, as a port of the type given was opened
  */
-static void rot_close_port(ROT *rot)
+static void rot_port_close(hamlib_port_t *port, rig_port_t type)
 {
-    hamlib_port_t *rotp = ROTPORT(rot);
-
-    if (rotp->fd != -1)
+    if (port->fd != -1)
     {
-        switch (rotp->type.rig)
+        switch (type)
         {
         case RIG_PORT_SERIAL:
-            ser_close(rotp);
+            ser_close(port);
             break;
 
         case RIG_PORT_PARALLEL:
-            par_close(rotp);
+            par_close(port);
             break;
 
 #if defined(HAVE_LIB_USB_H) || defined(HAMB_LIBUSB_1_0_LIBUSB_H)
 
         case RIG_PORT_USB:
-            usb_port_close(rotp);
+            usb_port_close(port);
             break;
 #endif
 
         case RIG_PORT_NETWORK:
         case RIG_PORT_UDP_NETWORK:
-            network_close(rotp);
+            network_close(port);
             break;
 
         default:
-            close(rotp->fd);
+            close(port->fd);
         }
 
-        rotp->fd = -1;
+        port->fd = -1;
     }
+}
+
+
+/*
+ * Closes the rotator's ports and marks the rotator closed: rot_close() does so after the backend's
+ * own close, and rot_open() when it fails once its ports are open, so that the rotator can be
+ * opened again. The RT21's second port, for its elevation, was opened as its first one was.
+ */
+static void rot_close_port(ROT *rot)
+{
+    hamlib_port_t *rotp = ROTPORT(rot);
+
+    rot_port_close(rotp, rotp->type.rig);
+    rot_port_close(ROTPORT2(rot), rotp->type.rig);
 
     remove_opened_rot(rot);
 
@@ -531,6 +541,8 @@ int HAMLIB_API rot_open(ROT *rot)
 
             if (status != 0)
             {
+                // serial_open() has closed the second port if it opened it
+                rot_port_close(rotp, rotp->type.rig);
                 return status;
             }
         }
@@ -565,6 +577,7 @@ int HAMLIB_API rot_open(ROT *rot)
 
             if (status < 0)
             {
+                rot_port_close(rotp, rotp->type.rig);
                 return -RIG_EIO;
             }
 
