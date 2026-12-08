@@ -154,6 +154,9 @@ static struct daemon_client_tracker client_tracker =
 static RIG *my_rig;             /* handle to rig (instance) */
 static int verbose = RIG_DEBUG_NONE;
 
+/* Set when rigctld is to stop: to the number of the signal caught, by the signal handler, which
+ * does nothing else, stdio not being safe to use in a handler; or to 1 by Windows' console
+ * control handler */
 #ifdef HAVE_SIG_ATOMIC_T
 static sig_atomic_t volatile ctrl_c = 0;
 #else
@@ -247,10 +250,7 @@ static void signal_handler(int sig)
     {
     case SIGINT:
     case SIGTERM:
-        fprintf(stderr, "\nTerminating application, caught signal %d\n", sig);
-        // Close stdin to stop reading input
-        fclose(stdin);
-        ctrl_c = 1;
+        ctrl_c = sig;
         break;
 
     default:
@@ -1376,6 +1376,14 @@ int main(int argc, char *argv[])
     }
     while (!ctrl_c);
 
+#ifndef WIN32
+
+    if (ctrl_c)
+    {
+        fprintf(stderr, "\nTerminating application, caught signal %d\n", (int) ctrl_c);
+    }
+
+#endif
     rig_debug(RIG_DEBUG_VERBOSE, "%s: while loop done\n", __func__);
     pthread_attr_destroy(&attr);
 
