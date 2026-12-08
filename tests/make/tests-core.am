@@ -83,6 +83,9 @@ testrigopenclose_LDADD = $(PTHREAD_LIBS) $(LDADD)
 check_PROGRAMS += testrigopenretry
 TESTS += testrigopenretry
 
+check_PROGRAMS += testrotopenclose
+TESTS += testrotopenclose
+
 check_PROGRAMS += testserialclose
 TESTS += testserialclose
 
