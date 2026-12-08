@@ -40,11 +40,49 @@ static int p_ats_write(RIG *rig, const unsigned char *cmd) {
     return RIG_OK;
 }
 
+/*
+ * Reads what the radio sends up to a newline into buff, MINI_UART_BUFF_SIZE
+ * bytes, ended with a NUL. The backend reads its port with no timeout, so a
+ * read that finds no byte waiting is counted, and the radio is taken to have
+ * stopped sending after MINI_UART_TO_CNT of them, about 2 s: -RIG_ETIMEOUT.
+ * Any other failed read, as of a port that hung up, ends the line with its
+ * error, and a line too long for buff with -RIG_EPROTO.
+ */
+static int p_ats_read_line(RIG *rig, unsigned char *buff) {
+    unsigned int idx = 0, to = 0;
+
+    while (1) {
+        unsigned char c;
+        int nb_uart = read_block(RIGPORT(rig), &c, 1);
+
+        if (nb_uart == -RIG_ETIMEOUT) {
+            if (++to > MINI_UART_TO_CNT) {
+                rig_debug(RIG_DEBUG_ERR, "%s: read_block TIMEOUT\n", __func__);
+                return -RIG_ETIMEOUT;
+            }
+            continue;
+        }
+        if (nb_uart <= 0) {
+            rig_debug(RIG_DEBUG_ERR, "%s: read_block failed: %d\n", __func__, nb_uart);
+            return nb_uart < 0 ? nb_uart : -RIG_EIO;
+        }
+        if (idx >= MINI_UART_BUFF_SIZE - 1) {
+            rig_debug(RIG_DEBUG_ERR, "%s: no newline in %d bytes\n", __func__, (int) idx);
+            return -RIG_EPROTO;
+        }
+
+        buff[idx++] = c;
+        if (c == '\n') {
+            buff[idx] = '\0';
+            return RIG_OK;
+        }
+    }
+}
+
 static int p_ats_update_state(RIG *rig) {
     unsigned char buff[MINI_UART_BUFF_SIZE] = {0};
-    unsigned int idx = 0, to = 0;
+    unsigned int idx = 0;
     int res = RIG_OK;
-    char c;
 
     // rig_debug(RIG_DEBUG_VERBOSE, "%s, start monitor mode\n", __func__);
     res = p_ats_write(rig, (const unsigned char *)"t");
@@ -52,25 +90,9 @@ static int p_ats_update_state(RIG *rig) {
         return res;
     }
 
-    while (1) {
-        int nb_uart = read_block(RIGPORT(rig), (unsigned char *) &c, 1);
-
-        if (to > MINI_UART_TO_CNT) {
-            rig_debug(RIG_DEBUG_ERR, "%s: read_block TIMEOUT\n", __func__);
-            return -RIG_ETIMEOUT;
-        }
-        if (nb_uart <= 0) {
-            // rig_debug(RIG_DEBUG_ERR, "%s: read_block failed: %d\n", __func__, n_b);
-            to++;
-            continue;
-        }
-
-        buff[idx] = c;
-        idx++;
-        if (c == '\n') {
-            // rig_debug(RIG_DEBUG_VERBOSE, "%s: read_block finished\n", __func__);
-            break;
-        }
+    res = p_ats_read_line(rig, buff);
+    if (res != RIG_OK) {
+        return res;
     }
     rig_debug(RIG_DEBUG_VERBOSE, "%s, monitor '%s'\n", __func__, (char *)buff);
 
@@ -292,21 +314,17 @@ static int ats_mini_open(RIG *rig) {
     // rig_flush(RIGPORT(rig));
 
     int res = RIG_OK, nb_uart = -1;
-    char c;
+    unsigned char line[MINI_UART_BUFF_SIZE];
 
     usleep(1000 * 1000); // wait a bit to see if we receive any characters
-    nb_uart = read_block(RIGPORT(rig), (unsigned char *) &c, 1);
+    nb_uart = read_block(RIGPORT(rig), line, 1);
     rig_debug(RIG_DEBUG_VERBOSE, "%s, read %d\n", __func__, nb_uart);
     if (nb_uart > 0) {
         rig_debug(RIG_DEBUG_WARN, "%s, already in monitor mode\n", __func__);
-        while (1) {
-            nb_uart = read_block(RIGPORT(rig), (unsigned char *) &c, 1);
-            if (nb_uart <= 0) {
-                continue;
-            }
-            if (c == '\n') {
-                break;
-            }
+        // The rest of the line the radio is sending
+        res = p_ats_read_line(rig, line);
+        if (res != RIG_OK) {
+            return res;
         }
 
         rig_debug(RIG_DEBUG_WARN, "%s, stop monitor mode\n", __func__);
