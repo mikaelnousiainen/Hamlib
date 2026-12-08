@@ -1,3 +1,6 @@
+check_PROGRAMS += testatsminiopen
+TESTS += testatsminiopen
+
 check_PROGRAMS += testgeministatus
 TESTS += testgeministatus
 testgeministatus_CPPFLAGS = $(AM_CPPFLAGS) \
