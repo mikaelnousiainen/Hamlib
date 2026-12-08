@@ -75,6 +75,11 @@ TESTS += testportopenclose
 check_PROGRAMS += testreadblockeof
 TESTS += testreadblockeof
 
+check_PROGRAMS += testrigopenclose
+TESTS += testrigopenclose
+testrigopenclose_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
+testrigopenclose_LDADD = $(PTHREAD_LIBS) $(LDADD)
+
 check_PROGRAMS += testrigopenretry
 TESTS += testrigopenretry
 

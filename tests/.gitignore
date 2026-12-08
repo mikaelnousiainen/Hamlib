@@ -84,6 +84,7 @@ testrigcaps
 testrigcaps.sh
 testrigctlprotocol
 testrigopen
+testrigopenclose
 testthd75emu
 testthd7x
 testtrn
