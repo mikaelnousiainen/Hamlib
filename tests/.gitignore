@@ -35,6 +35,7 @@ testbcd.sh
 testcache
 testcache.sh
 testcachevfoop
+testcm108ptt
 testcookie
 testcookie.sh
 testctlparser

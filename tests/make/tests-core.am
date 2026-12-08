@@ -38,6 +38,9 @@ check_PROGRAMS += testcachevfoop
 TESTS += testcachevfoop
 testcachevfoop_LDADD = $(top_builddir)/rigs/dummy/libhamlib-dummy.la $(LDADD)
 
+check_PROGRAMS += testcm108ptt
+TESTS += testcm108ptt
+
 check_PROGRAMS += testdebug
 TESTS += testdebug
 testdebug_CFLAGS = $(AM_CFLAGS) $(PTHREAD_CFLAGS)
