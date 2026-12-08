@@ -848,6 +848,8 @@ RIG *HAMLIB_API rig_init(rig_model_t rig_model)
     }
 
     pttp->type.ptt = caps->ptt_type;
+    /* The GPIO bit a PTT on a CM108 keys, until ptt_bitnum sets another */
+    pttp->parm.cm108.ptt_bitnum = DEFAULT_CM108_PTT_BITNUM;
     dcdp->type.dcd = caps->dcd_type;
 
     rs->vfo_comp = 0.0; /* override it with preferences */
@@ -1571,14 +1573,6 @@ int HAMLIB_API rig_open(RIG *rig)
 
     case RIG_PTT_CM108:
         pttp->fd = cm108_open(pttp);
-
-        strncpy(rp->pathname, DEFAULT_CM108_PORT, HAMLIB_FILPATHLEN);
-
-        if (rp->parm.cm108.ptt_bitnum == 0)
-        {
-            rp->parm.cm108.ptt_bitnum = DEFAULT_CM108_PTT_BITNUM;
-            pttp->parm.cm108.ptt_bitnum = DEFAULT_CM108_PTT_BITNUM;
-        }
 
         if (pttp->fd < 0)
         {

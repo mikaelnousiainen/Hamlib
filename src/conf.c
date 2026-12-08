@@ -686,7 +686,6 @@ static int frontend_set_conf(RIG *rig, hamlib_token_t token, const char *val)
         }
 
         pttp->parm.cm108.ptt_bitnum = val_i;
-        rp->parm.cm108.ptt_bitnum = val_i;
         break;
 
     case TOK_DCD_TYPE:
