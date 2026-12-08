@@ -175,6 +175,7 @@ EXTRA_DIST = \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
 	testrigctldsharedreopen.sh \
+	testrigctldsignal.sh \
 	testrigctldtimeout.sh \
 	testrotampctldreopen.sh \
 	testrotctld.pl \
@@ -201,6 +202,7 @@ check_SCRIPTS = \
 	testrigctldreopen.sh \
 	testrigctldreopenlimit.sh \
 	testrigctldsharedreopen.sh \
+	testrigctldsignal.sh \
 	testrigctldtimeout.sh \
 	testrotampctldreopen.sh \
 	testroutingaccess.sh \
