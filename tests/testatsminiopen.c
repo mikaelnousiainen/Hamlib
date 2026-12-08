@@ -1,12 +1,12 @@
 /*
  * Opens an ATS-Mini emulated on a pty that sends part of a monitor line and
- * then stops, or sends 400 bytes with no newline, and checks that the open
- * ends with an error in a bounded time.
+ * then stops or hangs up, or sends 400 bytes with no newline, and checks that
+ * the open ends with an error in a bounded time.
  *
  * ats_mini_open() takes a byte from the radio as a sign that it is in its
  * monitor mode, and reads the rest of the line before switching the mode off.
- * That read must end when the radio stops sending or sends no newline, where
- * an unbounded one keeps the open going forever.
+ * That read must end when the radio stops sending, sends no newline or hangs
+ * up, where an unbounded one keeps the open going forever.
  */
 
 #if defined(_WIN32) || defined(WIN32)
@@ -37,13 +37,16 @@ int main(void)
 #define OPEN_LIMIT_S 15
 
 /* An open of an ATS-Mini whose radio sends the bytes given once the open has
- * flushed the port, then nothing, and the error the open must end with */
+ * flushed the port, then nothing, and the error the open must end with. A
+ * radio that hangs up closes the pty 1.5 s after it has sent, while the open
+ * reads the line, as a USB serial port leaving the bus hangs up. */
 struct open_case
 {
     const char *description;
     const char *bytes;
     size_t length;
     int expected;
+    int hangs_up;
 };
 
 static int expect(int condition, const char *description)
@@ -80,6 +83,12 @@ static pid_t radio_sends(int master, const struct open_case *open_case)
                 != (ssize_t)open_case->length)
         {
             _exit(1);
+        }
+
+        if (open_case->hangs_up)
+        {
+            usleep(1500 * 1000);
+            _exit(0);
         }
 
         while (getppid() == tester)
@@ -121,11 +130,12 @@ static int open_with_radio(const struct open_case *open_case)
     rig_set_conf(rig, rig_token_lookup(rig, "rig_pathname"), slave_name);
 
     radio = radio_sends(master, open_case);
+    // The radio holds the pty's master alone, so that it hangs up as the radio ends
+    close(master);
 
     if (radio < 0)
     {
         rig_cleanup(rig);
-        close(master);
         return expect(0, "start the emulated radio");
     }
 
@@ -141,7 +151,6 @@ static int open_with_radio(const struct open_case *open_case)
     kill(radio, SIGKILL);
     waitpid(radio, NULL, 0);
     rig_cleanup(rig);
-    close(master);
 
     return failures;
 }
@@ -179,11 +188,15 @@ int main(void)
     {
         {
             "A radio that stops sending in the middle of a line",
-            part_of_a_line, sizeof(part_of_a_line) - 1, -RIG_ETIMEOUT
+            part_of_a_line, sizeof(part_of_a_line) - 1, -RIG_ETIMEOUT, 0
         },
         {
             "A radio that sends 400 bytes with no newline",
-            long_line, sizeof(long_line), -RIG_EPROTO
+            long_line, sizeof(long_line), -RIG_EPROTO, 0
+        },
+        {
+            "A radio whose port hangs up in the middle of a line",
+            part_of_a_line, sizeof(part_of_a_line) - 1, -RIG_EIO, 1
         },
     };
     int probe, failures = 0;
