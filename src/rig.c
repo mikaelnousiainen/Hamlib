@@ -1074,6 +1074,10 @@ static void close_ptt_and_dcd(RIG *rig)
        closed with the PTT port */
     int dcd_reads_ptt = pttp->fd >= 0 && dcdp->fd == pttp->fd;
 
+    /* A PTT or DCD port of its own was opened with ser_open(), which sets up
+       none of the port's data pipes, so it is closed with ser_close():
+       port_close() would close the pipes' descriptors too, 0 as allocated */
+
     /*
      * FIXME: what happens if PTT and rig ports are the same?
      *          (eg. ptt_type = RIG_PTT_SERIAL)
@@ -1094,7 +1098,7 @@ static void close_ptt_and_dcd(RIG *rig)
 
             if (pttp->fd != rp->fd)
             {
-                port_close(pttp, RIG_PORT_SERIAL);
+                ser_close(pttp);
             }
         }
 
@@ -1109,7 +1113,7 @@ static void close_ptt_and_dcd(RIG *rig)
 
             if (pttp->fd != rp->fd)
             {
-                port_close(pttp, RIG_PORT_SERIAL);
+                ser_close(pttp);
             }
         }
 
@@ -1159,9 +1163,9 @@ static void close_ptt_and_dcd(RIG *rig)
     case RIG_DCD_SERIAL_DSR:
     case RIG_DCD_SERIAL_CTS:
     case RIG_DCD_SERIAL_CAR:
-        if (dcdp->fd != rp->fd && !dcd_reads_ptt)
+        if (dcdp->fd > -1 && dcdp->fd != rp->fd && !dcd_reads_ptt)
         {
-            port_close(dcdp, RIG_PORT_SERIAL);
+            ser_close(dcdp);
         }
 
         break;
