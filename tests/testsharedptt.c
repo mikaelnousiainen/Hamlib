@@ -1,7 +1,8 @@
 /*
  * Opens dummy rigs whose PTT is keyed on the RTS or DTR line of a serial port
  * of its own, or whose DCD is read from one, and checks how rig_open(),
- * rig_set_ptt() and rig_close() open and hold it.
+ * rig_set_ptt() and rig_close() open and hold it, and how a rig_open() that
+ * fails after opening it closes it.
  *
  * With ptt_port_shared=1 a PTT port of its own is opened once, at rig_open(),
  * without exclusive use, so that another program can open it too, as one that
@@ -589,6 +590,60 @@ static int dcd_port_alone(const char *setting)
     return failures;
 }
 
+/* With ptt_port_shared=1 and dcd_port_shared=1, the PTT keyed on RTS and the
+ * DCD read from CTS of one port of their own, the backend's own open failing
+ * after them: a Kenwood TS-2000 that answers nothing. The failed open closes
+ * the port, once */
+static int failed_open_ptt_and_dcd_port(void)
+{
+    struct pty cat, port;
+    RIG *rig;
+    int failures = 0, status;
+
+    printf("PTT on RTS and DCD from CTS of one port, ptt_port_shared=1 and dcd_port_shared=1, the backend's open failing\n");
+
+    if (pty_open(&cat) != 0)
+    {
+        return expect(0, "open a pty for the rig's port");
+    }
+
+    if (pty_port_open(&port) != 0)
+    {
+        close(cat.master);
+        return expect(0, "open a pty for the PTT and DCD port");
+    }
+
+    rig = rig_init(RIG_MODEL_TS2000);
+
+    if (rig == NULL)
+    {
+        pty_port_close(&port);
+        close(cat.master);
+        return expect(0, "initialize the TS-2000 backend");
+    }
+
+    rig_set_conf(rig, rig_token_lookup(rig, "rig_pathname"), cat.name);
+    rig_set_conf(rig, rig_token_lookup(rig, "timeout"), "100");
+    rig_set_conf(rig, rig_token_lookup(rig, "ptt_type"), "RTS");
+    rig_set_conf(rig, rig_token_lookup(rig, "ptt_pathname"), port.name);
+    dcd_read_from(rig, &port, "CTS");
+    rig_set_conf(rig, rig_token_lookup(rig, "ptt_port_shared"), "1");
+    rig_set_conf(rig, rig_token_lookup(rig, "dcd_port_shared"), "1");
+
+    status = rig_open(rig);
+    printf("rig_open() returned %d\n", status);
+    failures += expect(status == -RIG_ETIMEOUT, "the backend's open fails");
+    failures += expect(port_opens == 1, "the PTT and the DCD held the port by one open");
+    failures += expect(descriptors_of(port.device) == 0, "the failed open closes the port");
+    failures += expect(closes_refused == 0, "it closes it once");
+
+    rig_cleanup(rig);
+    pty_port_close(&port);
+    close(cat.master);
+
+    return failures;
+}
+
 /* By default the PTT port is the rig's alone, as it was: rig_open() opens it
  * for its own use (TIOCEXCL), sets both lines low and closes it again; the
  * setting given, when there is one, set to 1, changes none of it */
@@ -676,6 +731,7 @@ int main(void)
     failures += dcd_port_alone(NULL);
     failures += dcd_port_alone("port_shared");
     failures += dcd_port_alone("ptt_port_shared");
+    failures += failed_open_ptt_and_dcd_port();
     failures += ptt_port_alone(NULL);
     failures += ptt_port_alone("port_shared");
     failures += ptt_port_alone("dcd_port_shared");
