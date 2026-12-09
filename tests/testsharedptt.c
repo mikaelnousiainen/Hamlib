@@ -2,7 +2,8 @@
  * Opens dummy rigs whose PTT is keyed on the RTS or DTR line of a serial port
  * of its own, or whose DCD is read from one, and checks how rig_open(),
  * rig_set_ptt() and rig_close() open and hold it, and how a rig_open() that
- * fails after opening it closes it.
+ * fails after opening it closes it, and that closing it leaves descriptor 0,
+ * which is not the port's, open.
  *
  * With ptt_port_shared=1 a PTT port of its own is opened once, at rig_open(),
  * without exclusive use, so that another program can open it too, as one that
@@ -23,7 +24,8 @@
  * the library (ELF symbol interposition): ioctl() answers TIOCMGET, TIOCMSET,
  * TIOCMBIS and TIOCMBIC on the pty, open() raises both lines as it opens the
  * pty and counts the opens, and close() counts a close refused for a
- * descriptor of the pty that was closed already. Every open and close, and
+ * descriptor of the pty that was closed already, and a close of descriptor 0,
+ * on which each case puts /dev/null. Every open and close, and
  * every other request, TIOCEXCL among them, goes to the kernel. Where the
  * library's calls do not reach them, the test is skipped.
  */
@@ -78,6 +80,9 @@ static int port_opens;
  * them were refused, as it was closed already: the port closed twice */
 static char port_closed[1024];
 static int closes_refused;
+
+/* How many times descriptor 0, which no port has, was closed */
+static int descriptor_0_closes;
 
 /* Whether the descriptor is open on the pty that stands for the port */
 static int on_port(int fd)
@@ -163,11 +168,17 @@ int open(const char *path, int flags, ...)
 }
 
 /* The C library's close(), for the library and this program alike: a close of
- * a descriptor the port had, refused as it was closed already, is counted */
+ * a descriptor the port had, refused as it was closed already, is counted, and
+ * so is a close of descriptor 0 */
 int close(int fd)
 {
     int was_port = on_port(fd);
     int ret = (int) syscall(SYS_close, fd);
+
+    if (fd == 0)
+    {
+        descriptor_0_closes++;
+    }
 
     if (fd >= 0 && fd < (int) sizeof(port_closed))
     {
@@ -247,10 +258,38 @@ static int pty_open(struct pty *pty)
     return 0;
 }
 
+/* Puts /dev/null on descriptor 0, where the program's standard input was, so
+ * that no port has it, and counts its closes from 0 */
+static int null_on_descriptor_0(void)
+{
+    int fd = open("/dev/null", O_RDONLY);
+
+    if (fd < 0)
+    {
+        return -1;
+    }
+
+    if (fd != 0)
+    {
+        int moved = dup2(fd, 0);
+
+        close(fd);
+
+        if (moved != 0)
+        {
+            return -1;
+        }
+    }
+
+    descriptor_0_closes = 0;
+
+    return 0;
+}
+
 /* Makes the pty the port, which no program has open: its lines low */
 static int pty_port_open(struct pty *port)
 {
-    if (pty_open(port) != 0)
+    if (null_on_descriptor_0() != 0 || pty_open(port) != 0)
     {
         return -1;
     }
@@ -406,6 +445,7 @@ static int shared_ptt_port(const char *ptt_type, int ptt_line, int other_line)
     rig_close(rig);
     failures += expect(descriptors_of(port.device) == 0, "rig_close() closes the PTT port");
     failures += expect(closes_refused == 0, "rig_close() closes it once");
+    failures += expect(descriptor_0_closes == 0, "rig_close() leaves descriptor 0 open");
 
     rig_cleanup(rig);
     pty_port_close(&port);
@@ -703,6 +743,55 @@ static int ptt_port_alone(const char *setting)
     return failures;
 }
 
+/* By default the PTT port is opened again at PTT on and kept until
+ * rig_close(), which closes it, and it alone */
+static int ptt_port_keyed(void)
+{
+    struct pty port;
+    RIG *rig;
+    int failures = 0, held;
+
+    printf("PTT on RTS by default, keyed\n");
+
+    if (pty_port_open(&port) != 0)
+    {
+        return expect(0, "open a pty for the PTT port");
+    }
+
+    rig = rig_keyed_on(&port, "RTS");
+
+    if (rig == NULL)
+    {
+        pty_port_close(&port);
+        return expect(0, "initialize the dummy rig");
+    }
+
+    // A pty keeps the exclusive use rig_open() leaves on it after the close,
+    // while its master is open, which a real port's last close ends: the test
+    // ends it through a descriptor of its own, opened before
+    held = open_beside(&port);
+    failures += expect(rig_open(rig) == RIG_OK, "the rig opens");
+
+    if (held >= 0)
+    {
+        ioctl(held, TIOCNXCL);
+        close(held);
+    }
+
+    failures += expect(rig_set_ptt(rig, RIG_VFO_CURR, RIG_PTT_ON) == RIG_OK, "PTT on");
+    failures += expect(rig_set_ptt(rig, RIG_VFO_CURR, RIG_PTT_OFF) == RIG_OK, "PTT off");
+    failures += expect(descriptors_of(port.device) == 1, "the PTT port is open after PTT off");
+
+    rig_close(rig);
+    failures += expect(descriptors_of(port.device) == 0, "rig_close() closes the PTT port");
+    failures += expect(descriptor_0_closes == 0, "rig_close() leaves descriptor 0 open");
+
+    rig_cleanup(rig);
+    pty_port_close(&port);
+
+    return failures;
+}
+
 int main(void)
 {
     int failures = 0;
@@ -735,6 +824,7 @@ int main(void)
     failures += ptt_port_alone(NULL);
     failures += ptt_port_alone("port_shared");
     failures += ptt_port_alone("dcd_port_shared");
+    failures += ptt_port_keyed();
 
     return failures ? 1 : 0;
 }
