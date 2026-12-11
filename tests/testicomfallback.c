@@ -31,6 +31,12 @@ extern struct rig_caps ic7100_caps;
 extern struct rig_caps ic7300_caps;
 extern struct rig_caps ic785x_caps;
 extern struct rig_caps g90_caps;
+extern struct rig_caps ic7610_caps;
+extern struct rig_caps ic718_caps;
+extern struct rig_caps ic7000_caps;
+extern struct rig_caps ic7200_caps;
+extern struct rig_caps x6100_caps;
+extern struct rig_caps ic756pro_caps;
 
 static int close_test_socket(int fd)
 {
@@ -842,6 +848,466 @@ static int run_set_parm_case(const char *name, const struct exchange *exchanges,
     return 0;
 }
 
+/*
+ * The filter width command, 1A 03, read and set. A rig that refuses a width
+ * set refuses that width: the set fails with -RIG_ERJCTED, and later widths
+ * are still sent and read. Only a rig that refuses the read lacks the command,
+ * and is no longer asked.
+ */
+#define FRAME(name, ...) \
+    static const unsigned char name[] = { 0xfe, 0xfe, __VA_ARGS__, 0xfd }
+#define EXCHANGE(request, response) \
+    { request, sizeof(request), response, sizeof(response) }
+
+/* The Xiegu X6100 (a4) reads its width and refuses every width set, as
+ * OpenX6X00's firmware answers NG to 1A 03 with a value */
+FRAME(x6100_read_mode, 0xa4, 0xe0, 0x26, 0x00);
+FRAME(x6100_lsb, 0xe0, 0xa4, 0x26, 0x00, 0x00, 0x00, 0x01);
+FRAME(x6100_usb, 0xe0, 0xa4, 0x26, 0x00, 0x01, 0x00, 0x01);
+FRAME(x6100_set_lsb, 0xa4, 0xe0, 0x26, 0x00, 0x00, 0x00, 0x01);
+FRAME(x6100_set_usb, 0xa4, 0xe0, 0x26, 0x00, 0x01, 0x00, 0x01);
+FRAME(x6100_read_width, 0xa4, 0xe0, 0x1a, 0x03);
+FRAME(x6100_width_2800, 0xe0, 0xa4, 0x1a, 0x03, 0x32);
+FRAME(x6100_set_2400, 0xa4, 0xe0, 0x1a, 0x03, 0x28);
+FRAME(x6100_set_3000, 0xa4, 0xe0, 0x1a, 0x03, 0x34);
+FRAME(x6100_ack, 0xe0, 0xa4, 0xfb);
+FRAME(x6100_nak, 0xe0, 0xa4, 0xfa);
+
+/* The IC-7610 (98) */
+FRAME(ic7610_read_mode, 0x98, 0xe0, 0x26, 0x00);
+FRAME(ic7610_usb, 0xe0, 0x98, 0x26, 0x00, 0x01, 0x00, 0x01);
+FRAME(ic7610_fm, 0xe0, 0x98, 0x26, 0x00, 0x05, 0x00, 0x01);
+FRAME(ic7610_set_usb, 0x98, 0xe0, 0x26, 0x00, 0x01, 0x00, 0x01);
+FRAME(ic7610_read_width, 0x98, 0xe0, 0x1a, 0x03);
+FRAME(ic7610_width_2400, 0xe0, 0x98, 0x1a, 0x03, 0x28);
+FRAME(ic7610_width_2700, 0xe0, 0x98, 0x1a, 0x03, 0x31);
+FRAME(ic7610_set_3000, 0x98, 0xe0, 0x1a, 0x03, 0x34);
+FRAME(ic7610_set_2700, 0x98, 0xe0, 0x1a, 0x03, 0x31);
+FRAME(ic7610_ack, 0xe0, 0x98, 0xfb);
+FRAME(ic7610_nak, 0xe0, 0x98, 0xfa);
+
+/* The IC-718 (5e), whose filters are crystal filters: no 1A 03 at all */
+FRAME(ic718_set_usb, 0x5e, 0xe0, 0x06, 0x01, 0x01);
+FRAME(ic718_set_lsb, 0x5e, 0xe0, 0x06, 0x00, 0x01);
+FRAME(ic718_read_mode, 0x5e, 0xe0, 0x04);
+FRAME(ic718_lsb, 0xe0, 0x5e, 0x04, 0x00, 0x01);
+FRAME(ic718_read_width, 0x5e, 0xe0, 0x1a, 0x03);
+FRAME(ic718_set_2800, 0x5e, 0xe0, 0x1a, 0x03, 0x32);
+FRAME(ic718_ack, 0xe0, 0x5e, 0xfb);
+FRAME(ic718_nak, 0xe0, 0x5e, 0xfa);
+
+/* The IC-7000 (70), whose caps do not say it has 1A 03 */
+FRAME(ic7000_read_mode, 0x70, 0xe0, 0x04);
+FRAME(ic7000_fm, 0xe0, 0x70, 0x04, 0x05, 0x01);
+FRAME(ic7000_usb, 0xe0, 0x70, 0x04, 0x01, 0x01);
+FRAME(ic7000_read_width, 0x70, 0xe0, 0x1a, 0x03);
+FRAME(ic7000_width_2400, 0xe0, 0x70, 0x1a, 0x03, 0x28);
+FRAME(ic7000_width_2700, 0xe0, 0x70, 0x1a, 0x03, 0x31);
+FRAME(ic7000_set_usb, 0x70, 0xe0, 0x06, 0x01);
+FRAME(ic7000_set_3000, 0x70, 0xe0, 0x1a, 0x03, 0x34);
+FRAME(ic7000_set_2400, 0x70, 0xe0, 0x1a, 0x03, 0x28);
+FRAME(ic7000_ack, 0xe0, 0x70, 0xfb);
+FRAME(ic7000_nak, 0xe0, 0x70, 0xfa);
+
+/* The IC-7200 (76), whose mode is set on the VFO selected and whose width is
+ * 1A 02 */
+FRAME(ic7200_select_a, 0x76, 0xe0, 0x07, 0x00);
+FRAME(ic7200_split_on, 0x76, 0xe0, 0x0f, 0x01);
+FRAME(ic7200_select_b, 0x76, 0xe0, 0x07, 0x01);
+FRAME(ic7200_split_off, 0x76, 0xe0, 0x0f, 0x00);
+FRAME(ic7200_exchange, 0x76, 0xe0, 0x07, 0xb0);
+FRAME(ic7200_read_mode, 0x76, 0xe0, 0x04);
+FRAME(ic7200_lsb, 0xe0, 0x76, 0x04, 0x00, 0x01);
+FRAME(ic7200_read_width, 0x76, 0xe0, 0x1a, 0x02);
+FRAME(ic7200_width_2400, 0xe0, 0x76, 0x1a, 0x02, 0x28);
+FRAME(ic7200_read_data_mode, 0x76, 0xe0, 0x1a, 0x04);
+FRAME(ic7200_data_off, 0xe0, 0x76, 0x1a, 0x04, 0x00);
+FRAME(ic7200_set_usb, 0x76, 0xe0, 0x06, 0x01, 0x01);
+FRAME(ic7200_set_3000, 0x76, 0xe0, 0x1a, 0x02, 0x34);
+FRAME(ic7200_set_data_off, 0x76, 0xe0, 0x1a, 0x04, 0x00, 0x00);
+FRAME(ic7200_read_freq, 0x76, 0xe0, 0x03);
+FRAME(ic7200_14074, 0xe0, 0x76, 0x03, 0x00, 0x40, 0x07, 0x14, 0x00);
+FRAME(ic7200_ack, 0xe0, 0x76, 0xfb);
+FRAME(ic7200_nak, 0xe0, 0x76, 0xfa);
+
+/* The IC-756PRO (5c), without data modes, whose mode is set on the VFO
+ * selected, and which has an RTTY filter */
+FRAME(ic756pro_select_main, 0x5c, 0xe0, 0x07, 0xd0);
+FRAME(ic756pro_exchange, 0x5c, 0xe0, 0x07, 0xb0);
+FRAME(ic756pro_set_14074, 0x5c, 0xe0, 0x05, 0x00, 0x40, 0x07, 0x14, 0x00);
+FRAME(ic756pro_set_usb, 0x5c, 0xe0, 0x06, 0x01, 0x01);
+FRAME(ic756pro_set_rtty, 0x5c, 0xe0, 0x06, 0x04);
+FRAME(ic756pro_set_3000, 0x5c, 0xe0, 0x1a, 0x03, 0x34);
+FRAME(ic756pro_read_width, 0x5c, 0xe0, 0x1a, 0x03);
+FRAME(ic756pro_width_2400, 0xe0, 0x5c, 0x1a, 0x03, 0x28);
+FRAME(ic756pro_read_rtty_filter, 0x5c, 0xe0, 0x16, 0x49);
+FRAME(ic756pro_rtty_filter_on, 0xe0, 0x5c, 0x16, 0x49, 0x01);
+FRAME(ic756pro_read_freq, 0x5c, 0xe0, 0x03);
+FRAME(ic756pro_14074, 0xe0, 0x5c, 0x03, 0x00, 0x40, 0x07, 0x14, 0x00);
+FRAME(ic756pro_7074, 0xe0, 0x5c, 0x03, 0x00, 0x40, 0x07, 0x07, 0x00);
+FRAME(ic756pro_split_on, 0x5c, 0xe0, 0x0f, 0x01);
+FRAME(ic756pro_ack, 0xe0, 0x5c, 0xfb);
+FRAME(ic756pro_nak, 0xe0, 0x5c, 0xfa);
+
+/* A mode read, a mode set or a split's mode set with a width, and what it must
+ * give */
+enum width_step_kind { READ_STEP, SET_STEP, SPLIT_STEP, SPLIT_FREQ_STEP };
+
+struct width_step
+{
+    enum width_step_kind kind;
+    rmode_t mode;
+    pbwidth_t width;
+    int expected_retval;
+};
+
+#define READ_WIDTH(width) { READ_STEP, RIG_MODE_NONE, width, RIG_OK }
+#define SET_WIDTH(mode, width, retval) { SET_STEP, mode, width, retval }
+#define SET_SPLIT_WIDTH(mode, width, retval) { SPLIT_STEP, mode, width, retval }
+#define SET_SPLIT_FREQ_WIDTH(mode, width, retval) \
+    { SPLIT_FREQ_STEP, mode, width, retval }
+
+/* The X6100 refuses 2400 Hz: the set fails, the next read asks the rig, and
+ * the next width, 3000 Hz, is sent too */
+static const struct exchange x6100_refused_exchanges[] =
+{
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    /* rig_set_mode() reads the current mode, then icom_set_mode() does */
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_set_lsb, x6100_ack),
+    EXCHANGE(x6100_set_2400, x6100_nak),
+    EXCHANGE(x6100_set_2400, x6100_nak),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_set_lsb, x6100_ack),
+    EXCHANGE(x6100_set_3000, x6100_nak),
+    EXCHANGE(x6100_set_3000, x6100_nak)
+};
+static const struct width_step x6100_refused_steps[] =
+{
+    READ_WIDTH(2800),
+    SET_WIDTH(RIG_MODE_NONE, 2400, -RIG_ERJCTED),
+    READ_WIDTH(2800),
+    SET_WIDTH(RIG_MODE_NONE, 3000, -RIG_ERJCTED)
+};
+
+/* A mode set alone, or with the mode's normal width, sends the X6100 no width */
+static const struct exchange x6100_mode_alone_exchanges[] =
+{
+    /* rig_set_mode(), icom_set_mode() and rig2icom_mode() read the mode */
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_lsb),
+    EXCHANGE(x6100_set_usb, x6100_ack),
+    EXCHANGE(x6100_read_mode, x6100_usb),
+    EXCHANGE(x6100_read_width, x6100_width_2800),
+    EXCHANGE(x6100_read_mode, x6100_usb),
+    EXCHANGE(x6100_set_lsb, x6100_ack)
+};
+static const struct width_step x6100_mode_alone_steps[] =
+{
+    SET_WIDTH(RIG_MODE_USB, RIG_PASSBAND_NOCHANGE, RIG_OK),
+    SET_WIDTH(RIG_MODE_LSB, RIG_PASSBAND_NORMAL, RIG_OK)
+};
+
+/* The IC-7610 refuses 3000 Hz, standing in for a width the rig does not take,
+ * and takes 2700 Hz */
+static const struct exchange ic7610_refused_exchanges[] =
+{
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2400),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2400),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_set_usb, ic7610_ack),
+    EXCHANGE(ic7610_set_3000, ic7610_nak),
+    EXCHANGE(ic7610_set_3000, ic7610_nak),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2400),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2400),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_set_usb, ic7610_ack),
+    EXCHANGE(ic7610_set_2700, ic7610_ack),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2700)
+};
+static const struct width_step ic7610_refused_steps[] =
+{
+    SET_WIDTH(RIG_MODE_NONE, 3000, -RIG_ERJCTED),
+    SET_WIDTH(RIG_MODE_NONE, 2700, RIG_OK),
+    READ_WIDTH(2700)
+};
+
+/* The IC-7610's width is not read in FM, where it would refuse the read; a
+ * read refused in USB, asked twice, gives the mode's normal width, and the rig is
+ * asked again at the next read */
+static const struct exchange ic7610_read_refused_exchanges[] =
+{
+    EXCHANGE(ic7610_read_mode, ic7610_fm),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2700),
+    EXCHANGE(ic7610_read_mode, ic7610_fm),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_nak),
+    EXCHANGE(ic7610_read_width, ic7610_nak),
+    EXCHANGE(ic7610_read_mode, ic7610_usb),
+    EXCHANGE(ic7610_read_width, ic7610_width_2700)
+};
+static const struct width_step ic7610_read_refused_steps[] =
+{
+    READ_WIDTH(12000),
+    READ_WIDTH(2700),
+    READ_WIDTH(12000),
+    READ_WIDTH(2400),
+    READ_WIDTH(2700)
+};
+
+/* The IC-718 refuses a width set and the read, each asked twice while it is
+ * not known whether the rig has the command: it lacks it, so the set succeeds
+ * as a mode set alone, and no width is sent or read again */
+static const struct exchange ic718_no_command_exchanges[] =
+{
+    EXCHANGE(ic718_set_usb, ic718_ack),
+    EXCHANGE(ic718_set_2800, ic718_nak),
+    EXCHANGE(ic718_set_2800, ic718_nak),
+    EXCHANGE(ic718_read_width, ic718_nak),
+    EXCHANGE(ic718_read_width, ic718_nak),
+    EXCHANGE(ic718_set_lsb, ic718_ack),
+    EXCHANGE(ic718_read_mode, ic718_lsb)
+};
+static const struct width_step ic718_no_command_steps[] =
+{
+    SET_WIDTH(RIG_MODE_USB, 2800, RIG_OK),
+    SET_WIDTH(RIG_MODE_LSB, 2400, RIG_OK),
+    READ_WIDTH(0)
+};
+
+/* The IC-7000, whose caps do not say it has 1A 03, is not asked its width in
+ * FM, where it would refuse the read, so it is not taken to lack the command,
+ * and its USB width is read */
+static const struct exchange ic7000_in_fm_exchanges[] =
+{
+    EXCHANGE(ic7000_read_mode, ic7000_fm),
+    EXCHANGE(ic7000_read_mode, ic7000_usb),
+    EXCHANGE(ic7000_read_width, ic7000_width_2700)
+};
+static const struct width_step ic7000_in_fm_steps[] =
+{
+    READ_WIDTH(12000),
+    READ_WIDTH(2700)
+};
+
+/* The IC-7000 refuses 3000 Hz, standing in for a width it does not take,
+ * before it has read a width, asked twice while that is not known: it is
+ * asked for the read, which it answers, so the refusal is told, and its next
+ * width is sent */
+static const struct exchange ic7000_set_refused_unread_exchanges[] =
+{
+    EXCHANGE(ic7000_set_usb, ic7000_ack),
+    EXCHANGE(ic7000_set_3000, ic7000_nak),
+    EXCHANGE(ic7000_set_3000, ic7000_nak),
+    EXCHANGE(ic7000_read_width, ic7000_width_2400),
+    EXCHANGE(ic7000_set_usb, ic7000_ack),
+    EXCHANGE(ic7000_set_2400, ic7000_ack)
+};
+static const struct width_step ic7000_set_refused_unread_steps[] =
+{
+    SET_WIDTH(RIG_MODE_USB, 3000, -RIG_ERJCTED),
+    SET_WIDTH(RIG_MODE_USB, 2400, RIG_OK)
+};
+
+/* The IC-7200 refuses the split's width: the VFOs exchanged to set it are
+ * exchanged back, and the refusal is told */
+static const struct exchange ic7200_split_refused_exchanges[] =
+{
+    EXCHANGE(ic7200_select_a, ic7200_ack),
+    EXCHANGE(ic7200_read_freq, ic7200_14074),
+    EXCHANGE(ic7200_split_on, ic7200_ack),
+    EXCHANGE(ic7200_select_a, ic7200_ack),
+    EXCHANGE(ic7200_read_freq, ic7200_14074),
+    EXCHANGE(ic7200_split_off, ic7200_ack),
+    EXCHANGE(ic7200_select_b, ic7200_ack),
+    EXCHANGE(ic7200_exchange, ic7200_ack),
+    EXCHANGE(ic7200_read_mode, ic7200_lsb),
+    EXCHANGE(ic7200_read_width, ic7200_width_2400),
+    EXCHANGE(ic7200_read_data_mode, ic7200_data_off),
+    EXCHANGE(ic7200_set_usb, ic7200_ack),
+    EXCHANGE(ic7200_set_3000, ic7200_nak),
+    EXCHANGE(ic7200_set_3000, ic7200_nak),
+    EXCHANGE(ic7200_set_data_off, ic7200_ack),
+    EXCHANGE(ic7200_set_3000, ic7200_nak),
+    EXCHANGE(ic7200_set_3000, ic7200_nak),
+    EXCHANGE(ic7200_exchange, ic7200_ack),
+    EXCHANGE(ic7200_select_a, ic7200_ack),
+    EXCHANGE(ic7200_select_a, ic7200_ack),
+    EXCHANGE(ic7200_read_freq, ic7200_14074),
+    EXCHANGE(ic7200_split_on, ic7200_ack)
+};
+static const struct width_step ic7200_split_refused_steps[] =
+{
+    SET_SPLIT_WIDTH(RIG_MODE_USB, 3000, -RIG_ERJCTED)
+};
+
+/* The IC-756PRO refuses the width of a split's frequency and mode, set by
+ * exchanging its VFOs: asked for the read, asked twice,, which it answers, so
+ * the refusal is told, and the VFOs are exchanged back */
+static const struct exchange ic756pro_split_freq_refused_exchanges[] =
+{
+    EXCHANGE(ic756pro_select_main, ic756pro_ack),
+    EXCHANGE(ic756pro_read_freq, ic756pro_14074),
+    EXCHANGE(ic756pro_split_on, ic756pro_ack),
+    EXCHANGE(ic756pro_exchange, ic756pro_ack),
+    EXCHANGE(ic756pro_read_freq, ic756pro_7074),
+    EXCHANGE(ic756pro_set_14074, ic756pro_ack),
+    EXCHANGE(ic756pro_set_usb, ic756pro_ack),
+    EXCHANGE(ic756pro_set_3000, ic756pro_nak),
+    EXCHANGE(ic756pro_set_3000, ic756pro_nak),
+    EXCHANGE(ic756pro_read_width, ic756pro_width_2400),
+    EXCHANGE(ic756pro_exchange, ic756pro_ack)
+};
+static const struct width_step ic756pro_split_freq_refused_steps[] =
+{
+    SET_SPLIT_FREQ_WIDTH(RIG_MODE_USB, 3000, -RIG_ERJCTED)
+};
+
+/* The IC-756PRO set to RTTY with the mode's normal width while its RTTY filter
+ * is on: the filter, which has no such width, is left as it is */
+static const struct exchange ic756pro_rtty_normal_exchanges[] =
+{
+    EXCHANGE(ic756pro_select_main, ic756pro_ack),
+    EXCHANGE(ic756pro_set_rtty, ic756pro_ack),
+    EXCHANGE(ic756pro_read_rtty_filter, ic756pro_rtty_filter_on),
+    EXCHANGE(ic756pro_select_main, ic756pro_ack)
+};
+static const struct width_step ic756pro_rtty_normal_steps[] =
+{
+    SET_WIDTH(RIG_MODE_RTTY, RIG_PASSBAND_NORMAL, RIG_OK)
+};
+
+/* Runs the steps against the exchanges, the VFO given selected; a read's width
+ * other than 0 must be read too */
+static int run_width_case(const char *name, rig_model_t model, vfo_t vfo,
+                          const struct exchange *exchanges,
+                          size_t exchange_count,
+                          const struct width_step *steps, size_t step_count)
+{
+    int sockets[2];
+    pthread_t thread;
+    struct peer_case test =
+    {
+        .name = name,
+        .exchanges = exchanges,
+        .exchange_count = exchange_count,
+        .fd = -1,
+        .status = -1
+    };
+    RIG *rig;
+    int failures = 0;
+    size_t i;
+
+    if (open_test_connection(sockets) != 0)
+    {
+        fprintf(stderr, "%s: test socket setup failed\n", name);
+        return 1;
+    }
+
+    test.fd = sockets[1];
+
+    if (pthread_create(&thread, NULL, run_peer, &test) != 0)
+    {
+        close_test_socket(sockets[0]);
+        close_test_socket(sockets[1]);
+        return 1;
+    }
+
+    rig = prepare_rig(model, sockets[0]);
+
+    if (rig == NULL)
+    {
+        close_test_socket(sockets[0]);
+        close_test_socket(sockets[1]);
+        pthread_join(thread, NULL);
+        return 1;
+    }
+
+    /* The width is read for the rig's selected VFO, and each read goes to the
+     * rig */
+    rig_set_current_vfo_state(rig, vfo);
+    rig_set_cache_timeout_ms(rig, HAMLIB_CACHE_ALL, 0);
+
+    for (i = 0; i < step_count; i++)
+    {
+        const struct width_step *step = &steps[i];
+        rmode_t mode = RIG_MODE_NONE;
+        pbwidth_t width = 0;
+        int retval;
+
+        switch (step->kind)
+        {
+        case SET_STEP:
+            retval = rig_set_mode(rig, RIG_VFO_CURR, step->mode, step->width);
+            break;
+
+        case SPLIT_STEP:
+            retval = rig_set_split_mode(rig, RIG_VFO_CURR, step->mode,
+                                        step->width);
+            break;
+
+        case SPLIT_FREQ_STEP:
+            retval = rig_set_split_freq_mode(rig, RIG_VFO_CURR, 14074000,
+                                             step->mode, step->width);
+            break;
+
+        default:
+            retval = rig_get_mode(rig, RIG_VFO_CURR, &mode, &width);
+            break;
+        }
+
+        if (retval != step->expected_retval
+                || (step->kind == READ_STEP && step->width != 0
+                    && width != step->width))
+        {
+            fprintf(stderr, "%s: step %zu (%s %ld) expected %d, got %d, width %ld\n",
+                    name, i + 1, step->kind == READ_STEP ? "read" : "set",
+                    (long) step->width, step->expected_retval, retval,
+                    (long) width);
+            failures++;
+        }
+    }
+
+    release_rig(rig, sockets[0]);
+    pthread_join(thread, NULL);
+    close_test_socket(sockets[1]);
+
+    if (test.status != 0)
+    {
+        fprintf(stderr, "%s: the rig was not sent the commands expected\n", name);
+        failures++;
+    }
+
+    return failures;
+}
+
+#define WIDTH_CASE(name, model, vfo, prefix) \
+    run_width_case(name, model, vfo, prefix##_exchanges, \
+                   ARRAY_SIZE(prefix##_exchanges), prefix##_steps, \
+                   ARRAY_SIZE(prefix##_steps))
+
 int main(void)
 {
     int status = 0;
@@ -861,6 +1327,12 @@ int main(void)
     rig_register(&ic7300_caps);
     rig_register(&ic785x_caps);
     rig_register(&g90_caps);
+    rig_register(&ic7610_caps);
+    rig_register(&ic718_caps);
+    rig_register(&ic7000_caps);
+    rig_register(&ic7200_caps);
+    rig_register(&ic756pro_caps);
+    rig_register(&x6100_caps);
 
     if (run_mode_case("optional 0x26 NAK", RIG_MODEL_IC7100,
                       old_mode_exchanges, ARRAY_SIZE(old_mode_exchanges), 1,
@@ -933,6 +1405,32 @@ int main(void)
     {
         status = 1;
     }
+
+    /* Each runs, so that every case failing is told */
+    status |= WIDTH_CASE("X6100 refusing every width set", RIG_MODEL_X6100,
+                         RIG_VFO_A, x6100_refused) != 0;
+    status |= WIDTH_CASE("X6100 mode set without a width", RIG_MODEL_X6100,
+                         RIG_VFO_A, x6100_mode_alone) != 0;
+    status |= WIDTH_CASE("IC-7610 refusing one width", RIG_MODEL_IC7610,
+                         RIG_VFO_MAIN, ic7610_refused) != 0;
+    status |= WIDTH_CASE("IC-7610 refusing the width read",
+                         RIG_MODEL_IC7610, RIG_VFO_MAIN,
+                         ic7610_read_refused) != 0;
+    status |= WIDTH_CASE("IC-718 without the filter width command",
+                         RIG_MODEL_IC718, RIG_VFO_A, ic718_no_command) != 0;
+    status |= WIDTH_CASE("IC-7000 in FM",
+                         RIG_MODEL_IC7000, RIG_VFO_A,
+                         ic7000_in_fm) != 0;
+    status |= WIDTH_CASE("IC-7000 refusing a width before reading one",
+                         RIG_MODEL_IC7000, RIG_VFO_A,
+                         ic7000_set_refused_unread) != 0;
+    status |= WIDTH_CASE("IC-756PRO refusing a split's width",
+                         RIG_MODEL_IC756PRO, RIG_VFO_A,
+                         ic756pro_split_freq_refused) != 0;
+    status |= WIDTH_CASE("IC-756PRO in RTTY with its normal width",
+                         RIG_MODEL_IC756PRO, RIG_VFO_A, ic756pro_rtty_normal) != 0;
+    status |= WIDTH_CASE("IC-7200 refusing a split's width", RIG_MODEL_IC7200,
+                         RIG_VFO_A, ic7200_split_refused) != 0;
 
 #ifdef _WIN32
     WSACleanup();
