@@ -2143,23 +2143,19 @@ int icom_set_xit_new(RIG *rig, vfo_t vfo, shortfreq_t ts)
 }
 
 /*
- * Sends the filter width command (1A 03). Where a rejection would mark the
- * rig as having no such command (rejection_disables), which it does while
- * that is not known, a rejected command is sent once more: a NAK names no
- * command, so the one taken may be an earlier command's that came late, and a
- * single one must not stop the filter width being read or set for as long as
- * the rig stays open.
+ * Sends the filter width command (1A 03). A rejected command is sent once more
+ * where asked (ask_again): a NAK names no command, so the one taken may be an
+ * earlier command's that came late, and a single one must not mark a rig as
+ * lacking the command, nor fail a width it took.
  */
 static int icom_filter_width_transaction(RIG *rig, unsigned char fw_sub_cmd,
         const unsigned char *payload, int payload_len,
-        unsigned char *data, int *data_len, int rejection_disables)
+        unsigned char *data, int *data_len, int ask_again)
 {
-    const struct icom_priv_data *priv = STATE(rig)->priv;
     int retval = icom_transaction(rig, C_CTL_MEM, fw_sub_cmd, payload,
                                   payload_len, data, data_len);
 
-    if (retval == -RIG_ERJCTED && rejection_disables
-            && priv->no_1a_03_cmd == ENUM_1A_03_UNK)
+    if (retval == -RIG_ERJCTED && ask_again)
     {
         rig_debug(RIG_DEBUG_VERBOSE, "%s: 1A 03 rejected, asking once more\n",
                   __func__);
@@ -2193,6 +2189,7 @@ pbwidth_t icom_get_dsp_flt(RIG *rig, rmode_t mode)
     value_t rfwidth;
     unsigned char fw_sub_cmd = RIG_IS_IC7200 ? 0x02 : S_MEM_FILT_WDTH;
     struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
+    const struct icom_priv_caps *priv_caps = rig->caps->priv;
 
     rig_debug(RIG_DEBUG_VERBOSE, "%s called, mode=%s\n", __func__,
               rig_strrmode(mode));
@@ -2231,22 +2228,35 @@ pbwidth_t icom_get_dsp_flt(RIG *rig, rmode_t mode)
         return (0);
     }
 
+    /* The width is read only in a mode whose width is given below: in
+       another, such as FM, a rig may refuse the read, and an answer would not
+       be used */
+    if (!(mode & (RIG_MODE_AM | RIG_MODE_CW | RIG_MODE_CWR | RIG_MODE_USB
+                  | RIG_MODE_LSB | RIG_MODE_RTTY | RIG_MODE_RTTYR
+                  | RIG_MODE_PKTUSB | RIG_MODE_PKTLSB)))
+    {
+        return (0);
+    }
+
     retval = icom_filter_width_transaction(rig, fw_sub_cmd, NULL, 0,
                                            resbuf, &res_len,
                                            !RIG_IS_IC7300 && !RIG_IS_IC7300MK2);
 
     if (-RIG_ERJCTED == retval && !RIG_IS_IC7300 && !RIG_IS_IC7300MK2)
     {
-        if (priv->no_1a_03_cmd == ENUM_1A_03_UNK)
+        /* A rig that refuses the read before it has ever answered it lacks
+           the command, unless its caps say it has it; one that has it is
+           asked again at the next read */
+        if (priv->no_1a_03_cmd == ENUM_1A_03_UNK && !priv_caps->x1ax03_supported)
         {
             priv->no_1a_03_cmd = ENUM_1A_03_NO;  /* do not keep asking */
-            return (RIG_OK);
         }
         else
         {
-            rig_debug(RIG_DEBUG_ERR, "%s: 1a 03 cmd failed\n", __func__);
-            return (retval);
+            rig_debug(RIG_DEBUG_VERBOSE, "%s: 1A 03 read refused\n", __func__);
         }
+
+        return (RIG_OK);        /* use default */
     }
 
     if (retval != RIG_OK)
@@ -2259,6 +2269,10 @@ pbwidth_t icom_get_dsp_flt(RIG *rig, rmode_t mode)
     if (res_len == 3 && resbuf[0] == C_CTL_MEM)
     {
         int i;
+
+        /* The rig has the command: a later refusal is of a width or a mode */
+        priv->no_1a_03_cmd = ENUM_1A_03_YES;
+
         i = (int) from_bcd(resbuf + 2, 2);
         rig_debug(RIG_DEBUG_TRACE, "%s: i=%d, [0]=%02x, [1]=%02x, [2]=%02x, [3]=%02x\n",
                   __func__, i, resbuf[0], resbuf[1], resbuf[2], resbuf[3]);
@@ -2292,11 +2306,13 @@ pbwidth_t icom_get_dsp_flt(RIG *rig, rmode_t mode)
 int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
 {
     int retval, rfstatus;
+    int width_normal = 0;
     unsigned char ackbuf[MAXFRAMELEN];
     unsigned char flt_ext;
     value_t rfwidth;
     int ack_len = sizeof(ackbuf), flt_idx;
     struct icom_priv_data *priv = (struct icom_priv_data *) STATE(rig)->priv;
+    const struct icom_priv_caps *priv_caps = rig->caps->priv;
     unsigned char fw_sub_cmd = RIG_IS_IC7200 ? 0x02 : S_MEM_FILT_WDTH;
 
     ENTERFUNC;
@@ -2311,6 +2327,7 @@ int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
 
     if (width == RIG_PASSBAND_NORMAL)
     {
+        width_normal = 1;
         width = rig_passband_normal(rig, mode);
     }
 
@@ -2330,8 +2347,9 @@ int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
                 }
             }
 
-            /* not found */
-            RETURNFUNC(-RIG_EINVAL);
+            /* not found: the mode's normal width leaves the RTTY filter as
+               it is */
+            RETURNFUNC(width_normal ? RIG_OK : -RIG_EINVAL);
         }
     }
 
@@ -2369,16 +2387,25 @@ int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
 
     if (-RIG_ERJCTED == retval)
     {
-        if (priv->no_1a_03_cmd == ENUM_1A_03_UNK)
+        /* A rig that has the command refused this width. One whose caps do
+           not say so is asked to read its width first, and one that lacks the
+           command, or is still not known to have it, has its width not set by
+           this command */
+        if (!priv_caps->x1ax03_supported)
         {
-            priv->no_1a_03_cmd = ENUM_1A_03_NO;  /* do not keep asking */
-            RETURNFUNC(RIG_OK);
+            if (priv->no_1a_03_cmd == ENUM_1A_03_UNK)
+            {
+                icom_get_dsp_flt(rig, mode);
+            }
+
+            if (priv->no_1a_03_cmd != ENUM_1A_03_YES)
+            {
+                RETURNFUNC(RIG_OK);
+            }
         }
-        else
-        {
-            rig_debug(RIG_DEBUG_ERR, "%s: 1A 03 %02x failed\n", __func__, flt_ext);
-            RETURNFUNC(retval);
-        }
+
+        rig_debug(RIG_DEBUG_WARN, "%s: 1A 03 %02x refused\n", __func__, flt_ext);
+        RETURNFUNC(retval);
     }
 
     if (retval != RIG_OK)
@@ -2395,11 +2422,16 @@ int icom_set_dsp_flt(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
         RETURNFUNC(retval);
     }
 
+    priv->no_1a_03_cmd = ENUM_1A_03_YES;
+
     RETURNFUNC(RIG_OK);
 }
 
 /*
  * icom_set_mode_without_data
+ * Sets the mode and its filter, not the filter width: the caller sets that
+ * (icom_set_dsp_flt), so that a width the rig refuses does not stop the rest
+ * of the mode from being set.
  * Assumes rig!=NULL, STATE(rig)->priv!=NULL
  */
 static int icom_set_mode_without_data(RIG *rig, vfo_t vfo, rmode_t mode,
@@ -2483,8 +2515,6 @@ static int icom_set_mode_without_data(RIG *rig, vfo_t vfo, rmode_t mode,
     {
         RETURNFUNC2(retval);
     }
-
-    icom_set_dsp_flt(rig, vfo, mode, width);
 
     RETURNFUNC2(RIG_OK);
 }
@@ -2667,6 +2697,7 @@ int icom_set_mode(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
     unsigned char ackbuf[MAXFRAMELEN];
     int ack_len = sizeof(ackbuf);
     int retval;
+    int width_retval = RIG_OK;
     rmode_t base_mode;
     rmode_t current_mode;
     pbwidth_t current_width;
@@ -2702,6 +2733,11 @@ int icom_set_mode(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
     {
         // Use legacy command to set mode if data mode is not supported
         retval = icom_set_mode_without_data(rig, vfo, mode, width);
+
+        if (retval == RIG_OK)
+        {
+            retval = icom_set_dsp_flt(rig, vfo, mode, width);
+        }
 
         if (!(rs->targetable_vfo & RIG_TARGETABLE_MODE) || force_vfo_swap)
         {
@@ -2763,6 +2799,12 @@ int icom_set_mode(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
     if (!(rs->targetable_vfo & RIG_TARGETABLE_MODE) || force_vfo_swap)
     {
         retval = icom_set_mode_without_data(rig, vfo, base_mode, width);
+
+        // A width the rig refuses does not stop the data mode from being set
+        if (retval == RIG_OK)
+        {
+            width_retval = icom_set_dsp_flt(rig, vfo, base_mode, width);
+        }
     }
     else
     {
@@ -2889,7 +2931,12 @@ int icom_set_mode(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
             || (priv->filter_usbd > 0 || priv->filter_usb > 0 || priv->filter_cw > 0
                 || priv->filter_fm > 0))
     {
-        icom_set_dsp_flt(rig, vfo, mode, width);
+        int retval_flt = icom_set_dsp_flt(rig, vfo, mode, width);
+
+        if (width_retval == RIG_OK)
+        {
+            width_retval = retval_flt;
+        }
     }
     else
     {
@@ -2899,6 +2946,11 @@ int icom_set_mode(RIG *rig, vfo_t vfo, rmode_t mode, pbwidth_t width)
 
     int retval2 = set_vfo_curr(
                       rig, vfo_save, rig_get_current_vfo_state(rig));
+
+    if (retval == RIG_OK)
+    {
+        retval = width_retval;
+    }
 
     if (retval == RIG_OK)
     {
@@ -6573,23 +6625,23 @@ int icom_set_split_mode(RIG *rig, vfo_t vfo, rmode_t tx_mode,
     /* This method works also in memory mode(RIG_VFO_MEM) */
     if (!priv->no_xchg && rig_has_vfo_op(rig, RIG_OP_XCHG))
     {
-        if (RIG_OK != (retval = icom_vfo_op(rig, vfo, RIG_OP_XCHG)))
-        {
-            RETURNFUNC(retval);
-        }
-
-        if (RIG_OK != (retval = rig->caps->set_mode(rig, RIG_VFO_CURR, tx_mode,
-                                tx_width)))
-        {
-            RETURNFUNC(retval);
-        }
+        int mode_retval;
 
         if (RIG_OK != (retval = icom_vfo_op(rig, vfo, RIG_OP_XCHG)))
         {
             RETURNFUNC(retval);
         }
 
-        RETURNFUNC(retval);
+        /* The VFOs are exchanged back even when the mode or its width is
+           refused, and the refusal is told */
+        mode_retval = rig->caps->set_mode(rig, RIG_VFO_CURR, tx_mode, tx_width);
+
+        if (RIG_OK != (retval = icom_vfo_op(rig, vfo, RIG_OP_XCHG)))
+        {
+            RETURNFUNC(retval);
+        }
+
+        RETURNFUNC(mode_retval);
     }
 
     /* broken if user changes split on rig :( */
@@ -6780,6 +6832,7 @@ int icom_set_split_freq_mode(RIG *rig, vfo_t vfo, freq_t tx_freq,
     vfo_t rx_vfo, tx_vfo;
     int split_assumed = 0;
     int retval;
+    int mode_retval = RIG_OK;
 
     rig_get_cache_routing_snapshot(rig, &routing);
     rig_debug(RIG_DEBUG_VERBOSE, "%s called vfo=%s, curr_vfo=%s\n", __func__,
@@ -6825,11 +6878,11 @@ int icom_set_split_freq_mode(RIG *rig, vfo_t vfo, freq_t tx_freq,
             RETURNFUNC2(retval);
         }
 
-        if (!(rs->targetable_vfo & RIG_TARGETABLE_MODE)
-                && RIG_OK != (retval = rig->caps->set_mode(rig, RIG_VFO_CURR, tx_mode,
-                                       tx_width)))
+        /* The VFOs are exchanged back even when the mode or its width is
+           refused, and the refusal is told */
+        if (!(rs->targetable_vfo & RIG_TARGETABLE_MODE))
         {
-            RETURNFUNC2(retval);
+            mode_retval = rig->caps->set_mode(rig, RIG_VFO_CURR, tx_mode, tx_width);
         }
 
         if (RIG_OK != (retval = icom_vfo_op(rig, vfo, RIG_OP_XCHG)))
@@ -6837,7 +6890,7 @@ int icom_set_split_freq_mode(RIG *rig, vfo_t vfo, freq_t tx_freq,
             RETURNFUNC2(retval);
         }
 
-        RETURNFUNC2(retval);
+        RETURNFUNC2(mode_retval);
     }
 
     /* broken if user changes split on rig :( */
